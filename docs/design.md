@@ -53,7 +53,20 @@ Process tests also cover an unread command's timeout and close before reading.
 The command text was absent from the log and from the Rex argv recorded by the
 fixture. Test panels and private snapshots were removed.
 
+## Launcher and shell init verification
+
+Process tests confirm that the launcher preserves user arguments and
+`TERM_PROGRAM`, respects both forms of `--teammate-mode`, and leaves the original
+environment and arguments intact outside Rex. Links to the shim are skipped when
+finding Claude, including hard links. The release launcher prints Claude Code
+2.1.337's version in a Rex block.
+
+A fresh zsh in Rex shows the generated function through `whence -f claude`.
+Fresh zsh and bash processes verify argument forwarding and the `TERM_PROGRAM`
+guard. Their syntax checks pass, and both shells execute the source loader's
+POSIX command. Fish init and loader execution remain unverified because fish is
+not installed.
+
 ## Verification status
 
-Doctor checks and the fresh-session teammate e2e are pending. Fish syntax is
-unverified because fish is not installed.
+Doctor checks and the fresh-session teammate e2e are pending.

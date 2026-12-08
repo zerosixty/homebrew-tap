@@ -81,6 +81,13 @@ fn dispatch(args: &[OsString]) -> Result<()> {
     }
     match args.first().and_then(|a| a.to_str()) {
         Some("claude") => claude::launch(&args[1..]).map_err(Error::runtime),
+        Some("init") if args.len() == 2 => {
+            print!(
+                "{}",
+                init::render(args[1].to_str().unwrap_or("")).map_err(Error::usage)?
+            );
+            Ok(())
+        }
         Some("--help" | "help") | None => {
             println!(
                 "rex-it2: Claude teammate panes in Rex\n\nUsage: rex-it2 claude [ARGS...]\n       rex-it2 init zsh|bash|fish\n       rex-it2 doctor\n       rex-it2 --version\n\nInvoke the it2 symlink for session commands."

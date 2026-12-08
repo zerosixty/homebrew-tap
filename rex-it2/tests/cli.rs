@@ -502,6 +502,24 @@ fn outside_rex_never_launches_rex_or_another_it2() {
 }
 
 #[test]
+fn source_loader_runs_posix_command_from_zsh_and_bash() {
+    let f = Fixture::new();
+    for shell in ["/bin/zsh", "/bin/bash"] {
+        let result = f.root.join("posix-result");
+        let escaped = result.to_str().unwrap().replace('\'', "'\\''");
+        let command = format!("value='POSIX value'; printf '%s' \"$value\" > '{escaped}'");
+        ok(f.command()
+            .env("FIXTURE_EXEC_SOURCE", "1")
+            .env("FIXTURE_SOURCE_SHELL", shell)
+            .args(["session", "run", "-s", "block:new", &command])
+            .output()
+            .unwrap());
+        assert_eq!(fs::read_to_string(result).unwrap(), "POSIX value");
+        f.assert_empty_state();
+    }
+}
+
+#[test]
 fn missing_rex_and_spawn_error_do_not_succeed() {
     let f = Fixture::new();
     fs::remove_file(f.root.join("bin/rex")).unwrap();

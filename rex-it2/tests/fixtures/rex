@@ -20,7 +20,8 @@ case "$1" in
     send-key)
         if [ "${FIXTURE_EXEC_SOURCE-}" = 1 ]; then
             IFS= read -r line < "$FIXTURE_SOURCE" || :
-            eval ". ${line# source }"
+            if [ -n "${FIXTURE_SOURCE_SHELL-}" ]; then exec "$FIXTURE_SOURCE_SHELL" -c "$line";
+            else eval ". ${line# source }"; fi
         fi
         ;;
 esac
