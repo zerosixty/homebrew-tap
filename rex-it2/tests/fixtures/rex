@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+printf '%s\000' "$@" >> "$FIXTURE_LOG"
+printf '\000' >> "$FIXTURE_LOG"
+if [ "${FIXTURE_FAIL-}" = "$1" ]; then
+    printf '%s\n' 'fixture failed (private input must not be echoed) supplied-secret' >&2
+    exit 7
+fi
+case "$1" in
+    block)
+        if [ "$2" = ls ]; then printf '%s\n' 'block:leader' 'block:other'; fi
+        ;;
+    split)
+        if [ "${FIXTURE_SPLIT_JSON+x}" = x ]; then printf '%s\n' "$FIXTURE_SPLIT_JSON";
+        else printf '%s\n' '{"block_ids":["block:new"]}'; fi
+        ;;
+    send)
+        if [ "${FIXTURE_EXEC_SOURCE-}" = 1 ]; then printf '%s' "$5" > "$FIXTURE_SOURCE"; fi
+        ;;
+    send-key)
+        if [ "${FIXTURE_EXEC_SOURCE-}" = 1 ]; then
+            IFS= read -r line < "$FIXTURE_SOURCE" || :
+            eval ". ${line# source }"
+        fi
+        ;;
+esac

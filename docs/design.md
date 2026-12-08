@@ -25,7 +25,35 @@ Environment equivalence failed in both modes, so A is excluded.
 All probe panes and private environment snapshots were removed after comparison.
 The probe is a local build artifact rather than part of the package.
 
+## Private command state
+
+The state directory is `$TMPDIR/rex-it2-<uid>` with mode 0700 and the current
+user as owner. Directory operations use an open descriptor. Files are created
+exclusively with mode 0600, and symlinks are rejected rather than followed.
+Complete files are published by atomic rename. `libc` supplies the Unix descriptor
+operations and effective user ID, while `serde_json` parses Rex responses.
+
+Each delivery has a random filename and an exclusive pane lock, so delayed input
+cannot read a later delivery's command. The source loader replaces the panel
+shell with `/bin/sh`. The command file removes itself and the loader before
+executing the supplied command. `run` waits for reading for up to 10 seconds,
+then removes unread state on timeout. Send errors and `session close` also clean
+up state. A successful `run` confirms delivery, not the teammate's exit status.
+
+## Production shim verification
+
+The release binary was invoked through an `it2` symlink without a TTY on
+2026-12-08. Listing contained the leader's full block ID. Split, Ctrl-U, and run
+were sent without a startup pause, and `rex capture` confirmed the full 4096-byte
+payload. `TERM_PROGRAM` matched the ordinary Rex panel. Closing a panel running
+`sleep 60` took 0.030 seconds, and a completed command also closed its own panel.
+
+Private state was empty after reading, failed input delivery, and closing.
+Process tests also cover an unread command's timeout and close before reading.
+The command text was absent from the log and from the Rex argv recorded by the
+fixture. Test panels and private snapshots were removed.
+
 ## Verification status
 
-Production shim verification, doctor checks, and the fresh-session teammate e2e
-are pending. Fish syntax is unverified because fish is not installed.
+Doctor checks and the fresh-session teammate e2e are pending. Fish syntax is
+unverified because fish is not installed.
