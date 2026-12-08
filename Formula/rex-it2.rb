@@ -1,7 +1,6 @@
 class RexIt2 < Formula
   desc "Claude Code teammate panes in Rex"
   homepage "https://github.com/zerosixty/homebrew-tap"
-  version "0.1.0"
   license "MIT"
 
   depends_on :macos
