@@ -90,7 +90,7 @@ pub fn run(rex: &Rex, id: &str, command: &str) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(25));
     }
-    log_event("it2", "run delivered; teammate result=unknown");
+    log_event("run delivered; teammate result=unknown");
     Ok(())
 }
 

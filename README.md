@@ -1,14 +1,36 @@
-# zerosixty Homebrew Tap
+# rex-it2
 
-This is a personal Homebrew tap for the `rex-it2` package.
+Claude Code agent teams in [Rex](https://www.superlogical.com/rex). Each teammate opens as a Rex pane next to the leader, and the pane closes when the teammate stops.
 
-## Installation
+## Install
 
 ```bash
-brew tap zerosixty/tap
 brew install zerosixty/tap/rex-it2
 ```
 
-## Packages
+Then add two keys to `~/.claude/settings.json`, merged with what is already there:
 
-- **rex-it2** — Claude Code teammate panes in Rex. See [rex-it2/README.md](rex-it2/README.md) for details.
+```json
+{
+  "teammateMode": "iterm2",
+  "env": { "ITERM_SESSION_ID": "rex" }
+}
+```
+
+Claude Code uses this teammate mode only when `ITERM_SESSION_ID` is set, and any value works. Nothing else needs to be set up.
+
+## Usage
+
+Run `claude` in a Rex tab and ask it to start named teammates. The first teammate opens to the right of the leader, and each next one opens below the previous one.
+
+The leader can end its turn while teammates work, and their messages arrive in a later turn. Ask Claude to stop the teammates after their messages have arrived. Their panes then close.
+
+## How it works
+
+Claude Code's iTerm2 teammate mode opens and controls panes through a command named `it2`. This package installs its own `it2`, which does the same with Rex panes through the Rex CLI. It runs only on macOS inside Rex and assumes iTerm2 is not installed.
+
+Technical details are in [docs/reference.md](docs/reference.md) and [docs/design.md](docs/design.md).
+
+## License
+
+MIT. Independent of Anthropic, Superlogical, and iTerm2. Inspired by [wezcld](https://github.com/afewyards/wezcld).

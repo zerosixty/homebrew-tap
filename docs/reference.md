@@ -1,56 +1,79 @@
 # rex-it2 reference
 
-Technical details for [rex-it2](../rex-it2/README.md). Design decisions and
-verification records are in [design.md](design.md).
+Technical details for [rex-it2](../README.md). Design decisions and verification
+records are in [design.md](design.md).
+
+## Setup
+
+The package installs one command, `it2`. Claude Code needs two settings in
+`~/.claude/settings.json`:
+
+- `"teammateMode": "iterm2"` selects the teammate mode that drives panes through
+  `it2`.
+- `"env": { "ITERM_SESSION_ID": "rex" }` makes Claude treat the session as an
+  iTerm2 session. Without it, Claude refuses that mode. Any value works.
+
+Claude finds `it2` with `$SHELL -lc 'command -v it2'`, so Homebrew's `bin`
+directory must be in the login shell's PATH and no other `it2` may come
+before it. Homebrew installs formulas in a sandbox that cannot read the home
+directory, so the formula cannot change these settings itself.
 
 ## Commands
 
-| Command | Description |
-|---------|-------------|
-| `rex-it2 claude [ARGS...]` | Launch Claude with teammate mode (auto in Rex) |
-| `rex-it2 init zsh\|bash\|fish` | Print shell function for rc-file |
-| `rex-it2 doctor` | Verify installation and environment |
-| `rex-it2 --version` | Print version |
-| `it2 session ...` | Shim for Claude's it2 protocol (only works in Rex) |
+| Command | Behavior |
+|---------|----------|
+| `it2 session list` | Prints every Rex pane ID |
+| `it2 session split [-v] [-s ID]` | Splits pane ID, or the leader's pane, to the right (`-v`) or below, and prints `Created new pane: ID` |
+| `it2 session send -s ID TEXT` | Types TEXT into the pane |
+| `it2 session run -s ID COMMAND` | Runs COMMAND in the new pane's shell |
+| `it2 session close -f -s ID` | Closes the pane |
+| `it2 --version`, `it2 app version` | Prints the version |
 
-## Contract
+Exit status 1 means a runtime error and 2 means an unsupported command.
 
-- `it2` works only inside Rex panes (`ITERM_SESSION_ID` with the `rex:` prefix). Elsewhere it exits with status 1 and starts nothing.
-- The launcher adds `--teammate-mode iterm2` inside Rex unless you pass a mode yourself, sets `ITERM_SESSION_ID` to the Rex pane, and keeps the rest of your environment, including `TERM_PROGRAM`.
-- Claude does not pass `TERM_PROGRAM` to teammates, so the shim sets the leader's value in each teammate pane.
-- Claude's command for a teammate goes through a private file. It never appears in terminal input, Rex arguments or the log.
-- Teammate messages are delivered through Claude's inbox, not through panes.
+## Behavior
+
+- Session commands work only inside Rex panes, where `REX_BLOCK` is set. Claude
+  runs `it2` from its own process, so `REX_BLOCK` is the leader's pane.
+- `split` uses the pane given with `-s` when it is a Rex pane ID. Otherwise it
+  splits the leader's pane, never the focused one.
+- `run` writes COMMAND to a private file and types only a short
+  `exec /bin/sh '<file>'` line into the pane. The file is created with mode 0600
+  and deletes itself before COMMAND runs. COMMAND never appears in terminal
+  input, Rex arguments or the log. `run` waits up to 60 seconds for the pane to
+  read the file.
+- Claude does not pass `TERM_PROGRAM` to teammates, so the teammate pane gets the
+  leader's value.
+- `close` succeeds when the pane has already closed by itself.
+- Teammate messages go through Claude's inbox, not through panes.
 
 ## Logging
 
-Set `REX_IT2_LOG=<file>` to log event names, times and byte counts. The log never contains command text.
-
-## Doctor Checks
-
-`rex-it2 doctor` reports:
-- Rex environment (REX_BLOCK, block listing)
-- Login shell `it2` resolves to this package
-- Claude CLI version and backend markers (ITermBackend, Created new pane:)
-- `teammateMode` setting in `~/.claude/settings.json`
-- Parent shell function (manual verification needed)
-
-OK = confirmed, WARN = unverified/needs attention, FAIL = must fix.
+Set `REX_IT2_LOG=<file>` to log event names, times and byte counts. The log never
+contains command text.
 
 ## Limitations
 
-- macOS only (Rex requirement)
-- Fish init is untested
-- Assumes iTerm2 is not installed: this package provides its own `it2` command
-- The package does not modify your rc-files
+- macOS only, like Rex.
+- Assumes iTerm2 is not installed, because this package provides its own `it2`.
+- The `env` setting applies to every Claude session. Outside Rex, starting a
+  teammate fails with the error "this it2 works only inside Rex panes".
 
 ## Development
 
-From `rex-it2/`, run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`.
+From `rex-it2/`, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
+and `cargo test`.
 
-The live end-to-end test needs Rex, Claude Code and an installed `rex-it2`, so a plain `cargo test` skips it. Run it from any Rex pane:
+The live end-to-end test needs Rex and Claude Code, so a plain `cargo test` skips
+it. Run it from any Rex pane:
 
 ```bash
 cargo test --test live -- --ignored --nocapture
 ```
 
-It opens a background tab, starts Claude with two teammates, and checks the pane layout, message delivery and pane cleanup. It needs no input. On failure it keeps the tab open and prints the command that closes it.
+It tests the installed `it2`. To test a build first, set
+`REX_IT2_E2E_IT2=target/release/it2`. The test opens a background tab, starts
+Claude with only the settings above and a fixed task with two teammates, and
+checks the pane layout, message delivery, `TERM_PROGRAM` and pane cleanup. It
+needs no input. On failure it keeps the tab open and prints the command that
+closes it.

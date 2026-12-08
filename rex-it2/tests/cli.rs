@@ -2,15 +2,36 @@ use std::fs::{self, DirBuilder};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-mod common;
-use common::{compiled_fixture, compiled_no_markers_fixture};
+/// Compiles the fixture Rex CLI once per run into Cargo's test scratch
+/// directory. The stable name keeps old builds from piling up.
+fn fixture_rex() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let output = dir.join("fixture-rex");
+        let staged = dir.join(format!("fixture-rex-{}", std::process::id()));
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rex.rs");
+        let status = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .args(["--edition=2024", "-o"])
+            .arg(&staged)
+            .arg(source)
+            .status()
+            .unwrap();
+        assert!(status.success(), "fixture compilation failed");
+        fs::rename(&staged, &output).unwrap();
+        output
+    })
+}
+
 struct Fixture {
     root: PathBuf,
 }
+
 impl Fixture {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!(
@@ -21,25 +42,17 @@ impl Fixture {
         DirBuilder::new().mode(0o700).create(&root).unwrap();
         fs::create_dir(root.join("bin")).unwrap();
         fs::create_dir(root.join("tmp with 'quotes")).unwrap();
-        fs::create_dir(root.join("home")).unwrap();
-        fs::copy(compiled_fixture(), root.join("bin/rex")).unwrap();
+        fs::copy(fixture_rex(), root.join("bin/rex")).unwrap();
         fs::set_permissions(root.join("bin/rex"), fs::Permissions::from_mode(0o755)).unwrap();
-        symlink(env!("CARGO_BIN_EXE_rex-it2"), root.join("it2")).unwrap();
         Self { root }
     }
 
     fn command(&self) -> Command {
-        self.base(&self.root.join("it2"))
-    }
-
-    fn base(&self, program: &Path) -> Command {
-        let mut cmd = Command::new(program);
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_it2"));
         cmd.env_clear()
-            .env("HOME", self.root.join("home"))
             .env("PATH", "/usr/bin:/bin")
             .env("TMPDIR", self.tmp())
             .env("REX_BLOCK", "block:leader")
-            .env("ITERM_SESSION_ID", "rex:block:leader")
             .env("TERM_PROGRAM", "rex")
             .env("REX_BIN_DIR", self.root.join("bin"))
             .env("FIXTURE_LOG", self.root.join("argv"))
@@ -51,76 +64,33 @@ impl Fixture {
     fn call(&self, args: &[&str]) -> Output {
         self.command().args(args).output().unwrap()
     }
+
     fn tmp(&self) -> PathBuf {
         self.root.join("tmp with 'quotes")
     }
+
     /// The shim's command file for a pane: rex-it2-<hex of the ID>.sh.
     fn command_file(&self, id: &str) -> PathBuf {
         let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
         self.tmp().join(format!("rex-it2-{hex}.sh"))
     }
-    fn argv(&self) -> Vec<Vec<String>> {
-        let b = fs::read(self.root.join("argv")).unwrap_or_default();
-        b.split(|b| *b == 0)
-            .fold(vec![vec![]], |mut calls, bytes| {
-                if bytes.is_empty() {
-                    if !calls.last().unwrap().is_empty() {
-                        calls.push(vec![]);
-                    }
-                } else {
-                    calls
-                        .last_mut()
-                        .unwrap()
-                        .push(String::from_utf8(bytes.to_vec()).unwrap());
-                }
-                calls
-            })
-            .into_iter()
-            .filter(|v| !v.is_empty())
-            .collect()
-    }
-    fn launcher(&self) -> Command {
-        let dir = self.root.join("Claude with spaces");
-        if !dir.exists() {
-            fs::create_dir(&dir).unwrap();
-            fs::copy(compiled_fixture(), dir.join("claude")).unwrap();
-            fs::set_permissions(dir.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let mut cmd = self.base(Path::new(env!("CARGO_BIN_EXE_rex-it2")));
-        cmd.env(
-            "PATH",
-            std::env::join_paths([
-                self.root.join("bin"),
-                dir,
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin"),
-            ])
-            .unwrap(),
-        )
-        .env("CLAUDE_FIXTURE_LOG", self.root.join("claude-argv"))
-        .env("CLAUDE_FIXTURE_ENV", self.root.join("claude-env"))
-        .env("UNRELATED", "unchanged 'value' with spaces");
-        cmd
-    }
 
-    fn doctor(&self) -> Command {
-        let mut cmd = self.launcher();
-        let shell = self.root.join("login shell");
-        fs::copy(compiled_fixture(), &shell).unwrap();
-        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
-        if !self.root.join("bin/it2").exists() {
-            symlink(env!("CARGO_BIN_EXE_rex-it2"), self.root.join("bin/it2")).unwrap();
+    /// The recorded Rex calls, one argument list per call.
+    fn argv(&self) -> Vec<Vec<String>> {
+        let bytes = fs::read(self.root.join("argv")).unwrap_or_default();
+        let mut calls = vec![vec![]];
+        for field in bytes.split(|b| *b == 0) {
+            if !field.is_empty() {
+                calls
+                    .last_mut()
+                    .unwrap()
+                    .push(String::from_utf8(field.to_vec()).unwrap());
+            } else if !calls.last().unwrap().is_empty() {
+                calls.push(vec![]);
+            }
         }
-        fs::create_dir_all(self.root.join("home/.claude")).unwrap();
-        fs::write(
-            self.root.join("home/.claude/settings.json"),
-            r#"{"teammateMode":"iterm2"}"#,
-        )
-        .unwrap();
-        cmd.env("SHELL", shell)
-            .env("FIXTURE_LOGIN_PATH", self.root.join("bin"))
-            .arg("doctor");
-        cmd
+        calls.retain(|call| !call.is_empty());
+        calls
     }
 
     /// TMPDIR holds only what the shim creates, so it must end up empty.
@@ -133,206 +103,20 @@ impl Fixture {
         assert!(left.is_empty(), "files left in TMPDIR: {left:?}");
     }
 }
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.root).unwrap();
     }
 }
+
 fn ok(out: Output) -> String {
-    if !out.status.success() {
-        eprintln!("STDOUT: {}", String::from_utf8_lossy(&out.stdout));
-        eprintln!("STDERR: {}", String::from_utf8_lossy(&out.stderr));
-    }
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
-}
-
-fn nul_fields(path: &Path) -> Vec<Vec<u8>> {
-    let mut fields: Vec<_> = fs::read(path)
-        .unwrap()
-        .split(|b| *b == 0)
-        .map(|s| s.to_vec())
-        .collect();
-    assert_eq!(fields.pop(), Some(vec![]));
-    fields
-}
-
-#[test]
-fn doctor_reports_verified_facts_and_parent_shell_warning() {
-    let f = Fixture::new();
-    let out = ok(f.doctor().output().unwrap());
-    assert!(!out.contains("FAIL"));
-    assert!(out.contains("OK login it2: resolves to this package"));
-    assert!(out.contains("OK Claude CLI version: fixture Claude"));
-    assert!(out.contains("markers are present; runtime compatibility still needs e2e"));
-    assert!(out.contains("WARN init: parent shell function is unverified"));
-}
-
-#[test]
-fn doctor_rejects_foreign_login_it2() {
-    let f = Fixture::new();
-    let mut cmd = f.doctor();
-    let foreign = f.root.join("foreign login path");
-    fs::create_dir(&foreign).unwrap();
-    fs::copy(compiled_fixture(), foreign.join("it2")).unwrap();
-    fs::set_permissions(foreign.join("it2"), fs::Permissions::from_mode(0o755)).unwrap();
-    let out = cmd.env("FIXTURE_LOGIN_PATH", foreign).output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&out.stdout)
-            .contains("FAIL login it2: another command shadows this package")
-    );
-}
-
-#[test]
-fn doctor_marks_missing_markers_and_unknown_settings_as_warnings() {
-    let f = Fixture::new();
-    for settings in [
-        r#"{"teammateMode":"tmux"}"#,
-        r#"{"teammateMode":"in-process"}"#,
-        "{bad",
-        "{}",
-    ] {
-        let mut cmd = f.doctor();
-        fs::write(f.root.join("home/.claude/settings.json"), settings).unwrap();
-        // Replace claude binary with a minimal one that supports --version
-        // but doesn't contain marker strings.
-        fs::copy(
-            compiled_no_markers_fixture(),
-            f.root.join("Claude with spaces/claude"),
-        )
-        .unwrap();
-        let out = ok(cmd.output().unwrap());
-        assert!(!out.contains("FAIL"));
-        assert!(out.contains("WARN Claude backend: expected markers are missing"));
-        assert!(out.contains("WARN teammateMode:"));
-    }
-}
-
-#[test]
-fn doctor_reports_missing_rex_environment_as_failure() {
-    let f = Fixture::new();
-    let out = f.doctor().env_remove("REX_BLOCK").output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("FAIL Rex environment:"));
-}
-
-#[test]
-fn launcher_preserves_args_env_and_exec_exit_status() {
-    let f = Fixture::new();
-    let log = f.root.join("launcher.log");
-    let out = f
-        .launcher()
-        .env("TERM_PROGRAM", "personal-terminal-value")
-        .env("REX_IT2_LOG", &log)
-        .env("CLAUDE_FIXTURE_EXIT", "23")
-        .args(["claude", "--print", "prompt with 'quotes'"])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(23));
-    assert_eq!(
-        nul_fields(&f.root.join("claude-argv")),
-        [
-            b"--teammate-mode".to_vec(),
-            b"iterm2".to_vec(),
-            b"--print".to_vec(),
-            b"prompt with 'quotes'".to_vec()
-        ]
-    );
-    assert_eq!(
-        nul_fields(&f.root.join("claude-env")),
-        [
-            b"personal-terminal-value".to_vec(),
-            b"rex:block:leader".to_vec(),
-            b"unchanged 'value' with spaces".to_vec()
-        ]
-    );
-    let log = fs::read_to_string(log).unwrap();
-    assert!(log.contains("handoff result=unknown"));
-    assert!(!log.contains("exit=0") && !log.contains("prompt with"));
-}
-
-#[test]
-fn launcher_respects_user_modes_and_outside_rex_environment() {
-    let f = Fixture::new();
-    for args in [
-        vec!["--teammate-mode", "in-process", "--print", "prompt"],
-        vec!["--teammate-mode=tmux", "--print", "prompt"],
-    ] {
-        let mut cmd = f.launcher();
-        cmd.arg("claude").args(&args);
-        ok(cmd.output().unwrap());
-        assert_eq!(
-            nul_fields(&f.root.join("claude-argv")),
-            args.iter()
-                .map(|a| a.as_bytes().to_vec())
-                .collect::<Vec<_>>()
-        );
-    }
-    for value in [None, Some("")] {
-        let mut cmd = f.launcher();
-        match value {
-            Some(v) => {
-                cmd.env("REX_BLOCK", v);
-            }
-            None => {
-                cmd.env_remove("REX_BLOCK");
-            }
-        }
-        ok(cmd
-            .env("ITERM_SESSION_ID", "original:session")
-            .env("TERM_PROGRAM", "original-terminal")
-            .args(["claude", "--print", "original prompt"])
-            .output()
-            .unwrap());
-        assert_eq!(
-            nul_fields(&f.root.join("claude-argv")),
-            [b"--print".to_vec(), b"original prompt".to_vec()]
-        );
-        let environment = nul_fields(&f.root.join("claude-env"));
-        assert_eq!(environment[0], b"original-terminal");
-        assert_eq!(environment[1], b"original:session");
-    }
-}
-
-#[test]
-fn launcher_skips_self_links_and_preserves_non_utf8_arguments() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    let f = Fixture::new();
-    symlink(env!("CARGO_BIN_EXE_rex-it2"), f.root.join("bin/claude")).unwrap();
-    let arg = OsString::from_vec(vec![b'x', 0xff, b'y']);
-    ok(f.launcher().arg("claude").arg(&arg).output().unwrap());
-    assert_eq!(
-        nul_fields(&f.root.join("claude-argv"))[2],
-        [b'x', 0xff, b'y']
-    );
-    fs::remove_file(f.root.join("bin/claude")).unwrap();
-    fs::hard_link(env!("CARGO_BIN_EXE_rex-it2"), f.root.join("bin/claude")).unwrap();
-    ok(f.launcher().args(["claude", "prompt"]).output().unwrap());
-}
-
-#[test]
-fn launcher_reports_exec_error_without_faking_success() {
-    let f = Fixture::new();
-    let mut cmd = f.launcher();
-    fs::write(f.root.join("bin/claude"), "#!/missing-interpreter\n").unwrap();
-    fs::set_permissions(f.root.join("bin/claude"), fs::Permissions::from_mode(0o755)).unwrap();
-    let log = f.root.join("exec-error.log");
-    let out = cmd
-        .env("REX_IT2_LOG", &log)
-        .args(["claude", "supplied-secret"])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
-    let log = fs::read_to_string(log).unwrap();
-    assert!(log.contains("handoff result=unknown") && log.contains("exec failed"));
-    assert!(!log.contains("exit=0") && !log.contains("supplied-secret"));
 }
 
 #[test]
@@ -358,7 +142,14 @@ fn session_contract_uses_separate_rex_arguments() {
                 "--focus=false",
                 "--json"
             ],
-            vec!["split", "--split=below", "--focus=false", "--json"],
+            vec![
+                "split",
+                "-b",
+                "block:leader",
+                "--split=below",
+                "--focus=false",
+                "--json"
+            ],
             vec!["send", "-b", "block:new", "--", "\u{15}"],
             vec!["block", "close", "block:new"]
         ]
@@ -505,27 +296,54 @@ fn outside_rex_never_launches_rex_or_another_it2() {
     let f = Fixture::new();
     fs::write(
         f.root.join("bin/it2"),
-        "#!/bin/sh\nprintf called > \"$HOME/other-it2-called\"\n",
+        "#!/bin/sh\nprintf called > \"$0.called\"\n",
     )
     .unwrap();
     fs::set_permissions(f.root.join("bin/it2"), fs::Permissions::from_mode(0o755)).unwrap();
-    for value in [None, Some(""), Some("iterm2:other")] {
+    for value in [None, Some(""), Some("-bad")] {
         let mut cmd = f.command();
         cmd.env("PATH", f.root.join("bin"));
         match value {
-            Some(v) => {
-                cmd.env("ITERM_SESSION_ID", v);
-            }
-            None => {
-                cmd.env_remove("ITERM_SESSION_ID");
-            }
-        }
+            Some(v) => cmd.env("REX_BLOCK", v),
+            None => cmd.env_remove("REX_BLOCK"),
+        };
         let out = cmd.args(["session", "list"]).output().unwrap();
         assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("only in Rex"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("only inside Rex"));
     }
     assert!(f.argv().is_empty());
-    assert!(!f.root.join("home/other-it2-called").exists());
+    assert!(!f.root.join("bin/it2.called").exists());
+}
+
+#[test]
+fn split_without_a_rex_pane_id_uses_the_leader_pane() {
+    let f = Fixture::new();
+    // A fixed ITERM_SESSION_ID such as "rex:x" makes Claude pass -s x.
+    ok(f.call(&["session", "split", "-v", "-s", "x"]));
+    ok(f.call(&["session", "split", "-v"]));
+    let leader = vec![
+        "split",
+        "-b",
+        "block:leader",
+        "--split=right",
+        "--focus=false",
+        "--json",
+    ];
+    assert_eq!(f.argv(), vec![leader.clone(), leader]);
+}
+
+#[test]
+fn version_works_anywhere() {
+    let f = Fixture::new();
+    for args in [&["--version"][..], &["app", "version"]] {
+        let out = f
+            .command()
+            .env_remove("REX_BLOCK")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(ok(out).starts_with("rex-it2 "));
+    }
 }
 
 #[test]

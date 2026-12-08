@@ -1,16 +1,16 @@
 //! Live end-to-end test of rex-it2 in Rex. A plain `cargo test` skips it. Run it from
-//! any Rex pane on a machine where rex-it2 is installed:
+//! any Rex pane on a machine where rex-it2's `it2` is installed:
 //!
 //! ```text
 //! cargo test --test live -- --ignored --nocapture
 //! ```
 //!
-//! It opens a background tab in the current Rex session, loads the zsh function
-//! from `rex-it2 init zsh`, starts Claude through it with a fixed task, and lets
-//! Claude start two named teammates. It needs no input. The checks read files
-//! and Rex state, never Claude's screen: the team config, the Rex layout, the
-//! leader's transcript, the REX_IT2_LOG event log, and the shim's private files
-//! in TMPDIR. On failure the tab stays open for inspection.
+//! It opens a background tab in the current Rex session and starts plain Claude
+//! there with only the settings the README asks for and no shell setup, with a
+//! fixed task that starts two named teammates. It needs no input. The
+//! checks read files and Rex state, never Claude's screen: the team config, the
+//! Rex layout, the leader's transcript, the REX_IT2_LOG event log, and the
+//! shim's private files in TMPDIR. On failure the tab stays open for inspection.
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,8 @@ type Check = Result<(), String>;
 const EPS: f64 = 1e-6;
 /// Some users start Claude with their own TERM_PROGRAM. Teammates must get it too.
 const LEADER_TERMINAL: &str = "rex-it2-e2e";
+/// The Claude Code settings the README asks for.
+const CLAUDE_SETTINGS: &str = r#"{"teammateMode":"iterm2","env":{"ITERM_SESSION_ID":"rex"}}"#;
 const SECOND: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(100);
 
@@ -372,29 +374,50 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     )?;
     let rex = find_rex().ok_or("rex CLI not found; set REX_BIN_DIR or add rex to PATH")?;
     tab.rex = Some(rex.clone());
-    let rex_it2 = which("rex-it2");
-    let found = rex_it2
-        .as_ref()
-        .map_or("not found".into(), |p| p.display().to_string());
-    run.check("rex-it2 on PATH", rex_it2.is_some(), found)?;
-    let rex_it2 = rex_it2.unwrap();
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let login = sh(&shell, &["-lc", "command -v it2"]).unwrap_or_default();
-    let login_it2 = login
-        .lines()
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .unwrap_or("")
-        .to_owned();
-    let same = !login_it2.is_empty()
-        && fs::canonicalize(&login_it2).ok() == fs::canonicalize(&rex_it2).ok();
-    let shown = if login_it2.is_empty() {
-        "it2 not found"
-    } else {
-        login_it2.as_str()
+    // To test a build before installing it, set REX_IT2_E2E_IT2 to its path.
+    // The test tab then gets a SHELL that makes Claude find that it2.
+    let under_test = env::var("REX_IT2_E2E_IT2").ok();
+    let login_it2 = match &under_test {
+        Some(path) => path.clone(),
+        None => {
+            // Claude looks for it2 the same way.
+            let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+            let login = sh(&shell, &["-lc", "command -v it2"]).unwrap_or_default();
+            login
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("")
+                .to_owned()
+        }
     };
-    run.check("login shell it2 is this package", same, shown)?;
-    run.log(format!("rex-it2 version: {}", version(&rex_it2)));
+    let it2_version = if login_it2.is_empty() {
+        "it2 not found".to_owned()
+    } else {
+        version(Path::new(&login_it2))
+    };
+    run.check(
+        "it2 under test is rex-it2",
+        it2_version.starts_with("rex-it2 "),
+        format!("{login_it2}: {it2_version}"),
+    )?;
+    let shell_setting = match &under_test {
+        Some(path) => {
+            let script = run.dir.join("login-shell");
+            fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\nif [ \"$1\" = -lc ] && [ \"$2\" = 'command -v it2' ]; then printf '%s\\n' {}; exit 0; fi\nexec /bin/zsh \"$@\"\n",
+                    quote(Path::new(path))
+                ),
+            )
+            .map_err(|e| e.to_string())?;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+            format!(" SHELL={}", quote(&script))
+        }
+        None => String::new(),
+    };
     let rex_version = sh(&rex, &["version"])
         .map_or_else(|e| e, |out| out.lines().next().unwrap_or("").to_owned());
     run.log(format!("rex version: {rex_version}"));
@@ -417,7 +440,6 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         .map_err(|e| e.to_string())?;
     let prompt = run.dir.join("prompt.txt");
     fs::write(&prompt, leader_prompt(&a, &b, &run.dir)).map_err(|e| e.to_string())?;
-    let whence = run.dir.join("whence.txt");
     let tmpdir = run.dir.join("tmpdir.txt");
 
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -460,31 +482,22 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     };
     // The shim keeps its private files in the TMPDIR of Claude's shell.
     type_line(&format!(
-        " eval \"$(rex-it2 init zsh)\"; printf %s \"${{TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}}\" > {}; whence -f claude > {} 2>&1",
-        quote(&tmpdir),
-        quote(&whence)
+        " printf %s \"${{TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}}\" > {}",
+        quote(&tmpdir)
     ))?;
-    let text = wait_for("whence output", 15 * SECOND, 2 * POLL, || {
-        fs::read_to_string(&whence)
+    let temp_dir = wait_for("the tab's TMPDIR", 15 * SECOND, 2 * POLL, || {
+        fs::read_to_string(&tmpdir)
             .ok()
             .filter(|t| !t.trim().is_empty())
     })?;
-    let shown = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    run.check(
-        "init defines claude via rex-it2",
-        text.contains("rex-it2 claude"),
-        shown,
-    )?;
-    let temp_dir = PathBuf::from(
-        fs::read_to_string(&tmpdir)
-            .map_err(|e| e.to_string())?
-            .trim(),
-    );
+    let temp_dir = PathBuf::from(temp_dir.trim());
 
     let started = now_ms();
+    // Plain Claude with only the settings the README asks for, no shell setup.
     type_line(&format!(
-        " export TERM_PROGRAM={LEADER_TERMINAL} REX_IT2_LOG={}; claude --permission-mode default \"$(cat {})\"",
+        " unset ITERM_SESSION_ID; export TERM_PROGRAM={LEADER_TERMINAL} REX_IT2_LOG={}{shell_setting}; command claude --settings {} --permission-mode default \"$(cat {})\"",
         quote(&it2_log),
+        quote(Path::new(CLAUDE_SETTINGS)),
         quote(&prompt)
     ))?;
     run.log(format!("claude started with teammates {a} and {b}"));
@@ -594,9 +607,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     )?;
     let close_ms = wait_for("the first it2 session close", 300 * SECOND, POLL, || {
         let log = fs::read_to_string(&it2_log).ok()?;
-        let line = log
-            .lines()
-            .find(|l| l.ends_with("role=it2 session close"))?;
+        let line = log.lines().find(|l| l.ends_with(" session close"))?;
         line.split(' ').next()?.parse::<i64>().ok()
     })?;
     let last = *received.values().max().unwrap();
@@ -628,14 +639,13 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         let log = fs::read_to_string(&it2_log).ok()?;
         let events: Vec<String> = log.lines().map(str::to_owned).collect();
         let count = |pattern: &str| events.iter().filter(|e| e.contains(pattern)).count();
-        let done = count("role=it2 session close") >= 2
-            && count(" role=it2 exit=") == count(" role=it2 start");
+        let done = count(" session close") >= 2 && count(" exit=") == count(" start");
         done.then_some(events)
     })?;
     run.log(format!("it2 events:\n    {}", events.join("\n    ")));
     let closes = events
         .iter()
-        .filter(|e| e.ends_with("role=it2 session close"))
+        .filter(|e| e.ends_with(" session close"))
         .count();
     let failures: Vec<&str> = events
         .iter()
@@ -653,11 +663,16 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         failures.join("; "),
     )?;
 
+    // Only this run's panes count, so runs in parallel do not see each other.
     let entries = fs::read_dir(&temp_dir).map_err(|e| format!("cannot read TMPDIR: {e}"))?;
+    let ours = [&pane_a, &pane_b].map(|id| {
+        let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
+        format!("rex-it2-{hex}.sh")
+    });
     let leftovers: Vec<String> = entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with("rex-it2-") && name.ends_with(".sh"))
+        .filter(|name| ours.contains(name))
         .collect();
     run.check(
         "no private command files left",

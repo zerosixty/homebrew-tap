@@ -6,11 +6,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn executable(path: &Path) -> bool {
+fn executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-pub fn find() -> Result<PathBuf> {
+fn find() -> Result<PathBuf> {
     if let Some(dir) = env::var_os("REX_BIN_DIR") {
         let path = PathBuf::from(dir).join("rex");
         if executable(&path) {
@@ -75,7 +75,7 @@ impl Rex {
         self.call(&["block", "ls", "-A", "-q", "--short=false"])
     }
 
-    pub fn split(&self, target: Option<&str>, vertical: bool) -> Result<String> {
+    pub fn split(&self, target: &str, vertical: bool) -> Result<String> {
         let args = split_args(target, vertical);
         split_id(&self.call(&args)?)
     }
@@ -93,22 +93,13 @@ impl Rex {
     }
 }
 
-fn split_args(target: Option<&str>, vertical: bool) -> Vec<String> {
-    let mut args = vec!["split".into()];
-    if let Some(id) = target {
-        args.extend(["-b".into(), id.into()]);
-    }
-    args.extend([
-        if vertical {
-            "--split=right"
-        } else {
-            "--split=below"
-        }
-        .into(),
-        "--focus=false".into(),
-        "--json".into(),
-    ]);
-    args
+fn split_args(target: &str, vertical: bool) -> [&str; 6] {
+    let side = if vertical {
+        "--split=right"
+    } else {
+        "--split=below"
+    };
+    ["split", "-b", target, side, "--focus=false", "--json"]
 }
 
 pub fn valid_id(id: &str) -> bool {

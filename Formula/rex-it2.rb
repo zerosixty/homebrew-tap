@@ -17,25 +17,18 @@ class RexIt2 < Formula
   end
 
   def install
-    bin.install "rex-it2"
-    bin.install_symlink "rex-it2" => "it2"
+    bin.install "it2"
   end
 
   def caveats
     <<~EOS
-      Add the line for your shell to its rc-file:
-        zsh:  eval "$(rex-it2 init zsh)"
-        bash: eval "$(rex-it2 init bash)"
-        fish: rex-it2 init fish | source
-
-      Then open a new Rex tab and run `claude`.
-
-      Verify with:
-        rex-it2 doctor
+      Add these keys to ~/.claude/settings.json, merged with what is already there:
+        "teammateMode": "iterm2",
+        "env": { "ITERM_SESSION_ID": "rex" }
     EOS
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/rex-it2 --version")
+    assert_match version.to_s, shell_output("#{bin}/it2 --version")
   end
 end

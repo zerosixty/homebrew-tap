@@ -1,7 +1,8 @@
 use crate::{
-    Error, Result, pane,
+    Error, Result, log_event, pane,
     rex::{self, Rex},
 };
+use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
 
@@ -27,7 +28,7 @@ enum Session {
 }
 
 fn parse(args: &[String]) -> Result<Session> {
-    if args == ["app", "version"] {
+    if args == ["--version"] || args == ["app", "version"] {
         return Ok(Session::Version);
     }
     if args.first().map(String::as_str) != Some("session") {
@@ -118,11 +119,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
         println!("rex-it2 {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if !std::env::var("ITERM_SESSION_ID").is_ok_and(|id| id.starts_with("rex:")) {
-        return Err(Error::runtime(
-            "it2 session commands work only in Rex; launch Claude with rex-it2 claude",
-        ));
-    }
+    // Claude runs it2 from its own process, so REX_BLOCK is the leader's pane.
+    let leader = env::var("REX_BLOCK")
+        .ok()
+        .filter(|id| rex::valid_id(id))
+        .ok_or_else(|| Error::runtime("this it2 works only inside Rex panes"))?;
     let event = match &command {
         Session::List => "session list".to_owned(),
         Session::Split { vertical, .. } => format!("session split vertical={vertical}"),
@@ -131,17 +132,20 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Session::Close { .. } => "session close".to_owned(),
         Session::Version => unreachable!(),
     };
-    crate::log_event("it2", &event);
+    log_event(&event);
     let rex = Rex::discover()?;
     match command {
         Session::List => io::stdout()
             .write_all(&rex.list()?)
             .map_err(|_| Error::runtime("could not write pane list")),
         Session::Split { vertical, target } => {
-            println!(
-                "Created new pane: {}",
-                rex.split(target.as_deref(), vertical)?
-            );
+            // Claude names the leader by the part of ITERM_SESSION_ID after the
+            // first colon. If that is not a Rex pane ID, as with a fixed value in
+            // Claude's settings, or if -s is missing, split the leader's own pane.
+            let target = target
+                .filter(|id| id.starts_with("block:"))
+                .unwrap_or(leader);
+            println!("Created new pane: {}", rex.split(&target, vertical)?);
             Ok(())
         }
         Session::Send { target, text } => rex.send(&target, &text),

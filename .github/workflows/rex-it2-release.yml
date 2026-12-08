@@ -30,7 +30,7 @@ jobs:
           mkdir -p dist
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             archive="rex-it2-$target.tar.gz"
-            tar -czf "dist/$archive" -C "target/$target/release" rex-it2
+            tar -czf "dist/$archive" -C "target/$target/release" it2
             # Run shasum inside dist so the file names in .sha256 match the downloads.
             (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
           done

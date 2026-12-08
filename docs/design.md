@@ -1,8 +1,36 @@
-# Command delivery in Rex
+# rex-it2 design
 
-This document explains the command delivery choice and records local verification.
+This document records why rex-it2 works the way it does and how it was
+verified.
 
-## Use the interactive panel environment
+## Package shape
+
+Claude Code opens teammates in panes only in its tmux and iTerm2 modes.
+rex-it2 implements `it2`, the command the iTerm2 mode uses, on top of the Rex
+CLI, and installs nothing else.
+
+Probes with Claude Code 2.1.339 and Rex 1.0.1 on 2026-12-08 showed:
+
+- In iTerm2 mode Claude refuses to start teammates unless `ITERM_SESSION_ID` is
+  set: "this session is not running inside iTerm2". The `env` key in Claude's
+  settings is enough, and any value works. Claude then calls
+  `it2 session split -v` without `-s`, or with `-s` and the part of the value
+  after the first colon. In both cases the shim splits the leader's pane, which
+  it finds from `REX_BLOCK`, inherited from Claude's process.
+- In tmux mode outside tmux, Claude does not refuse but starts its own hidden
+  tmux server, `tmux -L claude-swarm-<pid>`. It did not run a `tmux` found in
+  PATH, so a shim would have to replace the real `tmux` command. With the real
+  tmux 3.8 it failed with "Could not determine pane count for swarm window". A
+  tmux shim was rejected.
+- Homebrew installs formulas in a sandbox that cannot read the home directory,
+  so the formula cannot write shell or Claude settings.
+
+An earlier version set `ITERM_SESSION_ID` with a `rex-it2 claude` launcher, a
+shell function from `rex-it2 init`, and checked the setup with
+`rex-it2 doctor`. Claude's `env` setting made all three unnecessary, so they
+were removed.
+
+## Command delivery
 
 The shim uses variant B. It opens an ordinary Rex shell, then types the short
 line ` exec /bin/sh '<file>'`. `/bin/sh` reads the private file, which deletes
@@ -48,67 +76,31 @@ Claude Code 2.1.339 builds the teammate command as `cd <dir> && env <Claude
 variables> <absolute path to claude> <agent arguments>`. It does not set
 TERM_PROGRAM, so a teammate gets the pane's own value even when the leader was
 started with a different one. A live probe on 2026-12-08 confirmed this. The
-shim therefore exports the leader's TERM_PROGRAM in the command file. With the
-`init` function both values are the same, so nothing changes.
+shim therefore exports the leader's TERM_PROGRAM in the command file. Without an override both values are the same, so nothing changes.
+
+Claude also builds the teammate command with an absolute path to its binary, so
+shell functions named `claude` never run in teammate panes. Running the command
+with `/bin/sh` instead of the pane's interactive shell therefore changes nothing
+for the teammate.
 
 ## Process test coverage
 
-Process tests run the shim against a fixture Rex CLI. They cover the exact Rex
-arguments, invalid split output, Rex errors, quoting of a 4096-byte command,
-the typed line in zsh and bash, the leader's TERM_PROGRAM, refusal of an
-existing command file, cleanup after send errors, an unread command's timeout,
-and close of a pane that already closed. The command text is absent from the
-log and from the Rex arguments recorded by the fixture.
-
-## Launcher and shell init verification
-
-Process tests confirm that the launcher preserves user arguments and
-`TERM_PROGRAM`, respects both forms of `--teammate-mode`, and leaves the original
-environment and arguments intact outside Rex. Links to the shim are skipped when
-finding Claude, including hard links. The release launcher prints Claude Code
-2.1.337's version in a Rex block.
-
-A fresh zsh in Rex shows the generated function through `whence -f claude`.
-Fresh zsh and bash processes verify argument forwarding and the `TERM_PROGRAM`
-guard. Their syntax checks pass, and both shells run the typed `exec /bin/sh` line. Fish init and loader execution remain unverified because fish is
-not installed.
-
-## Temporary dev installation
-
-The existing shim was inspected and copied to an exclusive backup before
-replacement. Both dev names resolve to the release binary in the login zsh PATH,
-and `it2 session list` succeeds with the Rex session ID set. Permanent shell
-startup files are unchanged. Backup contents are verified by SHA-256.
-
-After the final live e2e, the `rex-it2` dev link was removed and the original
-`it2` was restored from its backup. `cmp` confirms that the restored file and
-both backups are identical, and the login zsh resolves `it2` to it again. Until
-Homebrew installs the package, doctor reports FAIL for `login it2` on this
-machine, and the live e2e cannot run there.
-
-## Doctor verification
-
-Doctor on the dev installation reports the current Rex block, successful listing,
-package discovery in the login shell, Claude Code 2.1.337, and the backend markers
-as OK. A login zsh with a foreign `it2` first in PATH produces FAIL and exit 1.
-The ordinary dev installation exits 0 with WARN for the parent shell function,
-which a child process cannot verify. Marker presence is only a static check.
-
-Process tests also confirm WARN for missing backend markers and unknown settings,
-and for settings that select tmux or in-process. WARN does not mean complete
-compatibility. The dev links were restored from a verified backup when linting
-failed, then reinstalled after the corrected build passed linting.
+Process tests run `it2` against a fixture Rex CLI. They cover the exact Rex
+arguments, splitting the leader's pane when Claude names no Rex pane, invalid
+split output, Rex errors, quoting of a 4096-byte command, the typed line in zsh
+and bash, the leader's TERM_PROGRAM, refusal of an existing command file,
+cleanup after send errors, an unread command's timeout, close of a pane that
+already closed, and refusal outside Rex. The command text is absent from the log
+and from the Rex arguments recorded by the fixture.
 
 ## Live e2e
 
-`cargo test --test live -- --ignored --nocapture` passed on 2026-12-08 on the
-final shim, with Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS
-arm64. The test opens a background tab, loads `rex-it2 init zsh`, starts Claude
-with a fixed task and two named teammates, and reads files and Rex state rather
-than the screen.
+`cargo test --test live -- --ignored --nocapture` passed on 2026-12-08 with
+Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS arm64, on a release
+build before installation. The test opens a background tab and starts plain
+Claude with only the two settings from the README, passed with `--settings`, and
+no shell setup. It reads files and Rex state rather than the screen.
 
-- A new tab shows the init function with `whence -f claude`:
-  `command rex-it2 claude "$@"`.
 - Both teammates have `backendType` `iterm2` and a `tmuxPaneId` of the form
   `block:<id>`, and `it2 session list` shows both.
 - The first teammate opened right of the leader and the second below the first.
@@ -116,18 +108,16 @@ than the screen.
   and [0.5, 0.5, 0.5, 0.5].
 - Both teammates got the leader's TERM_PROGRAM.
 - Both teammates' messages reached the leader before the first `session close`,
-  the last one 8.7 to 10.0 seconds before it in the runs on the final shim.
-- Both panes were gone from the pane list 0.07 to 1.07 seconds after the first
-  close. There were two close calls, and every `it2` call exited 0.
+  the last one 9.0 seconds before it.
+- Both panes were gone from the pane list 0.1 seconds after the first close.
+  There were two close calls, and every `it2` call exited 0.
 - No command files were left in TMPDIR.
 
 The first live runs found that `session close` failed with Rex exit status 3
 when a teammate pane had already closed itself. Close now treats a pane that is
 no longer listed as closed.
 
-Two details differ from the plan. The work directory is under `target/tmp`
-rather than a `mkdtemp` directory, so teammates write inside the trusted
-project. Delivery is read from the leader's session transcript rather than its
-inbox file, because Claude empties the inbox once the leader reads it.
-
-Fish remains unverified.
+Two details differ from the original plan. The work directory is under
+`target/tmp` rather than a `mkdtemp` directory, so teammates write inside the
+trusted project. Delivery is read from the leader's session transcript rather
+than its inbox file, because Claude empties the inbox once the leader reads it.
