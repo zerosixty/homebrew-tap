@@ -7,11 +7,11 @@ class RexIt2 < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/zerosixty/homebrew-tap/releases/download/rex-it2-v0.1.0/rex-it2-aarch64-apple-darwin.tar.gz"
-      sha256 "bdb3987c8e42fc5e9d1691954cce690fd7a304d77e857e9c77bd8b6de000504a"
+      url "https://github.com/zerosixty/homebrew-tap/releases/download/rex-it2-v0.1.1/rex-it2-aarch64-apple-darwin.tar.gz"
+      sha256 "1612f157838770a029e787c3ac85fa08b2bc3f592859360c985c387d95b7c1be"
     else
-      url "https://github.com/zerosixty/homebrew-tap/releases/download/rex-it2-v0.1.0/rex-it2-x86_64-apple-darwin.tar.gz"
-      sha256 "4f47e4c0f785eabcdb14e077ed6ad4fc587c8a925992dd8881cf3f771b6b3b38"
+      url "https://github.com/zerosixty/homebrew-tap/releases/download/rex-it2-v0.1.1/rex-it2-x86_64-apple-darwin.tar.gz"
+      sha256 "e038a96bec1475f900fa46fb752a347abec62426ff3fedc1d1b722f08773a482"
     end
   end
 
