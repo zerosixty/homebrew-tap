@@ -6,8 +6,8 @@
 //! ```
 //!
 //! It opens a background tab in the current Rex session and starts plain Claude
-//! there with only the settings the README asks for and no shell setup, with a
-//! fixed task that starts two named teammates. It needs no input. The
+//! there with only the settings that `it2 init` writes and no shell setup, with
+//! a fixed task that starts two named teammates. It needs no input. The
 //! checks read files and Rex state, never Claude's screen: the team config, the
 //! Rex layout, the leader's transcript, the REX_IT2_LOG event log, and the
 //! shim's private files in TMPDIR. On failure the tab stays open for inspection.
@@ -29,8 +29,6 @@ type Check = Result<(), String>;
 const EPS: f64 = 1e-6;
 /// Some users start Claude with their own TERM_PROGRAM. Teammates must get it too.
 const LEADER_TERMINAL: &str = "rex-it2-e2e";
-/// The Claude Code settings the README asks for.
-const CLAUDE_SETTINGS: &str = r#"{"teammateMode":"iterm2","env":{"ITERM_SESSION_ID":"rex"}}"#;
 const SECOND: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(100);
 
@@ -401,6 +399,21 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         it2_version.starts_with("rex-it2 "),
         format!("{login_it2}: {it2_version}"),
     )?;
+    // Claude gets exactly the settings that it2 init writes, from a scratch HOME.
+    let init_home = run.dir.join("home");
+    sh_env(
+        &login_it2,
+        &["init"],
+        &[("HOME", init_home.to_str().unwrap())],
+    )?;
+    let settings = init_home.join(".claude/settings.json");
+    run.log(format!(
+        "it2 init wrote: {}",
+        fs::read_to_string(&settings)
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<String>()
+    ));
     let shell_setting = match &under_test {
         Some(path) => {
             let script = run.dir.join("login-shell");
@@ -493,11 +506,11 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     let temp_dir = PathBuf::from(temp_dir.trim());
 
     let started = now_ms();
-    // Plain Claude with only the settings the README asks for, no shell setup.
+    // Plain Claude with only those settings and no shell setup.
     type_line(&format!(
         " unset ITERM_SESSION_ID; export TERM_PROGRAM={LEADER_TERMINAL} REX_IT2_LOG={}{shell_setting}; command claude --settings {} --permission-mode default \"$(cat {})\"",
         quote(&it2_log),
-        quote(Path::new(CLAUDE_SETTINGS)),
+        quote(&settings),
         quote(&prompt)
     ))?;
     run.log(format!("claude started with teammates {a} and {b}"));

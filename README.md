@@ -5,10 +5,10 @@ Claude Code agent teams in [Rex](https://www.superlogical.com/rex). Each teammat
 ## Install
 
 ```bash
-brew install zerosixty/tap/rex-it2
+brew install zerosixty/tap/rex-it2 && it2 init
 ```
 
-Then add two keys to `~/.claude/settings.json`, merged with what is already there:
+`it2 init` adds two keys to `~/.claude/settings.json` and leaves everything else in it as it was:
 
 ```json
 {

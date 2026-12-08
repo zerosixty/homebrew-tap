@@ -1,6 +1,7 @@
 //! An `it2` command for Claude Code's iTerm2 teammate mode that opens
 //! teammate panes in Rex instead.
 
+mod init;
 mod it2;
 mod pane;
 mod rex;

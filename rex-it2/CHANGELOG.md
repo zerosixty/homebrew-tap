@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `it2` command for Claude Code's iTerm2 teammate mode that opens, fills and closes Rex panes
+- `it2 init` adds the two Claude Code settings, keeping the rest of the file and its order
 - Splits the leader's pane when Claude names no Rex pane, so no shell setup is needed
 - Teammate panes get the leader's `TERM_PROGRAM`
 - `REX_IT2_LOG` event log without command text

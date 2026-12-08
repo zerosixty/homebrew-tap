@@ -22,13 +22,16 @@ Probes with Claude Code 2.1.339 and Rex 1.0.1 on 2026-12-08 showed:
   PATH, so a shim would have to replace the real `tmux` command. With the real
   tmux 3.8 it failed with "Could not determine pane count for swarm window". A
   tmux shim was rejected.
-- Homebrew installs formulas in a sandbox that cannot read the home directory,
-  so the formula cannot write shell or Claude settings.
+- Homebrew runs formula install steps in a sandbox that cannot read the home
+  directory, and post-install steps in one that can write only Homebrew's own
+  directories. The formula therefore cannot write shell or Claude settings, and
+  `it2 init` adds the two Claude settings in one command after installation.
 
 An earlier version set `ITERM_SESSION_ID` with a `rex-it2 claude` launcher, a
 shell function from `rex-it2 init`, and checked the setup with
 `rex-it2 doctor`. Claude's `env` setting made all three unnecessary, so they
-were removed.
+were removed. `it2 init` uses `serde_json` with `preserve_order`, so it does
+not reorder the user's settings.
 
 ## Command delivery
 
@@ -90,7 +93,8 @@ arguments, splitting the leader's pane when Claude names no Rex pane, invalid
 split output, Rex errors, quoting of a 4096-byte command, the typed line in zsh
 and bash, the leader's TERM_PROGRAM, refusal of an existing command file,
 cleanup after send errors, an unread command's timeout, close of a pane that
-already closed, and refusal outside Rex. The command text is absent from the log
+already closed, refusal outside Rex, and `it2 init` on a missing file, on an
+existing file with other keys, on a symlinked file and on invalid JSON. The command text is absent from the log
 and from the Rex arguments recorded by the fixture.
 
 ## Live e2e
@@ -98,8 +102,8 @@ and from the Rex arguments recorded by the fixture.
 `cargo test --test live -- --ignored --nocapture` passed on 2026-12-08 with
 Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS arm64, on a release
 build before installation. The test opens a background tab and starts plain
-Claude with only the two settings from the README, passed with `--settings`, and
-no shell setup. It reads files and Rex state rather than the screen.
+Claude with only the settings that `it2 init` writes to a scratch HOME, passed
+with `--settings`, and no shell setup. It reads files and Rex state rather than the screen.
 
 - Both teammates have `backendType` `iterm2` and a `tmuxPaneId` of the form
   `block:<id>`, and `it2 session list` shows both.

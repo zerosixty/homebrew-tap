@@ -332,6 +332,95 @@ fn split_without_a_rex_pane_id_uses_the_leader_pane() {
     assert_eq!(f.argv(), vec![leader.clone(), leader]);
 }
 
+fn init(home: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_it2"))
+        .env_clear()
+        .env("HOME", home)
+        .arg("init")
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn init_creates_settings_and_is_idempotent() {
+    let f = Fixture::new();
+    let home = f.root.join("home");
+    assert!(ok(init(&home)).contains("set teammateMode and env.ITERM_SESSION_ID"));
+    let path = home.join(".claude/settings.json");
+    let first = fs::read_to_string(&path).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(value["teammateMode"], "iterm2");
+    assert_eq!(value["env"]["ITERM_SESSION_ID"], "rex");
+    assert!(ok(init(&home)).contains("already has"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+}
+
+#[test]
+fn init_keeps_other_settings_order_and_an_existing_session_id() {
+    let f = Fixture::new();
+    let home = f.root.join("home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let path = home.join(".claude/settings.json");
+    fs::write(
+        &path,
+        r#"{"zeta":1,"teammateMode":"tmux","env":{"B":"2","ITERM_SESSION_ID":"mine"},"alpha":[true]}"#,
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(ok(init(&home)).contains("set teammateMode\n"));
+    let text = fs::read_to_string(&path).unwrap();
+    let keys: Vec<_> = ["zeta", "teammateMode", "env", "alpha"]
+        .iter()
+        .map(|k| text.find(&format!("\"{k}\"")).unwrap())
+        .collect();
+    assert!(keys.windows(2).all(|w| w[0] < w[1]), "{text}");
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["teammateMode"], "iterm2");
+    assert_eq!(value["env"]["ITERM_SESSION_ID"], "mine");
+    assert_eq!(value["env"]["B"], "2");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[test]
+fn init_writes_through_a_symlink_and_refuses_invalid_json() {
+    let f = Fixture::new();
+    let home = f.root.join("home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let real = f.root.join("dotfiles-settings.json");
+    fs::write(&real, "{}").unwrap();
+    symlink(&real, home.join(".claude/settings.json")).unwrap();
+    ok(init(&home));
+    assert!(
+        fs::symlink_metadata(home.join(".claude/settings.json"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("ITERM_SESSION_ID")
+    );
+    for bad in ["{bad", "[1]", r#"{"env":"x"}"#] {
+        fs::write(&real, bad).unwrap();
+        assert_eq!(init(&home).status.code(), Some(1));
+        assert_eq!(fs::read_to_string(&real).unwrap(), bad);
+    }
+    let left: Vec<_> = fs::read_dir(&f.root)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(
+        !left
+            .iter()
+            .any(|n| n.to_string_lossy().contains(".settings.json.rex-it2-"))
+    );
+}
+
 #[test]
 fn version_works_anywhere() {
     let f = Fixture::new();

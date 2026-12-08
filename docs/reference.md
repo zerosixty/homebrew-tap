@@ -6,17 +6,23 @@ records are in [design.md](design.md).
 ## Setup
 
 The package installs one command, `it2`. Claude Code needs two settings in
-`~/.claude/settings.json`:
+`~/.claude/settings.json`, and `it2 init` adds them:
 
 - `"teammateMode": "iterm2"` selects the teammate mode that drives panes through
   `it2`.
 - `"env": { "ITERM_SESSION_ID": "rex" }` makes Claude treat the session as an
-  iTerm2 session. Without it, Claude refuses that mode. Any value works.
+  iTerm2 session. Without it, Claude refuses that mode. Any value works, so
+  `it2 init` keeps a value that is already there.
+
+`it2 init` keeps all other keys and their order and the file's permissions. It
+writes through a symlinked settings file instead of replacing the link, refuses
+a file that is not a JSON object, and changes nothing when both settings are
+already there. Homebrew runs formula install and post-install steps in a sandbox
+that cannot write the home directory, so the formula cannot do this itself.
 
 Claude finds `it2` with `$SHELL -lc 'command -v it2'`, so Homebrew's `bin`
-directory must be in the login shell's PATH and no other `it2` may come
-before it. Homebrew installs formulas in a sandbox that cannot read the home
-directory, so the formula cannot change these settings itself.
+directory must be in the login shell's PATH and no other `it2` may come before
+it.
 
 ## Commands
 
@@ -27,13 +33,15 @@ directory, so the formula cannot change these settings itself.
 | `it2 session send -s ID TEXT` | Types TEXT into the pane |
 | `it2 session run -s ID COMMAND` | Runs COMMAND in the new pane's shell |
 | `it2 session close -f -s ID` | Closes the pane |
+| `it2 init` | Adds the Claude Code settings above |
 | `it2 --version`, `it2 app version` | Prints the version |
 
 Exit status 1 means a runtime error and 2 means an unsupported command.
 
 ## Behavior
 
-- Session commands work only inside Rex panes, where `REX_BLOCK` is set. Claude
+- `init` and `--version` work anywhere. Session commands work only inside Rex
+  panes, where `REX_BLOCK` is set. Claude
   runs `it2` from its own process, so `REX_BLOCK` is the leader's pane.
 - `split` uses the pane given with `-s` when it is a Rex pane ID. Otherwise it
   splits the leader's pane, never the focused one.
@@ -74,6 +82,6 @@ cargo test --test live -- --ignored --nocapture
 It tests the installed `it2`. To test a build first, set
 `REX_IT2_E2E_IT2=target/release/it2`. The test opens a background tab, starts
 Claude with only the settings above and a fixed task with two teammates, and
-checks the pane layout, message delivery, `TERM_PROGRAM` and pane cleanup. It
+uses the settings that `it2 init` writes to a scratch HOME, and checks the pane layout, message delivery, `TERM_PROGRAM` and pane cleanup. It
 needs no input. On failure it keeps the tab open and prints the command that
 closes it.

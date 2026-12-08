@@ -22,9 +22,8 @@ class RexIt2 < Formula
 
   def caveats
     <<~EOS
-      Add these keys to ~/.claude/settings.json, merged with what is already there:
-        "teammateMode": "iterm2",
-        "env": { "ITERM_SESSION_ID": "rex" }
+      Run this once to add the Claude Code settings rex-it2 needs:
+        it2 init
     EOS
   end
 
