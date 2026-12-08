@@ -118,6 +118,20 @@ pub fn run(args: &[OsString]) -> Result<()> {
         println!("rex-it2 {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if !std::env::var("ITERM_SESSION_ID").is_ok_and(|id| id.starts_with("rex:")) {
+        return Err(Error::runtime(
+            "it2 session commands work only in Rex; launch Claude with rex-it2 claude",
+        ));
+    }
+    let event = match &command {
+        Session::List => "session list".to_owned(),
+        Session::Split { vertical, .. } => format!("session split vertical={vertical}"),
+        Session::Send { text, .. } => format!("session send text_bytes={}", text.len()),
+        Session::Run { .. } => "session run".to_owned(),
+        Session::Close { .. } => "session close".to_owned(),
+        Session::Version => unreachable!(),
+    };
+    crate::log_event("it2", &event);
     let rex = Rex::discover()?;
     match command {
         Session::List => io::stdout()

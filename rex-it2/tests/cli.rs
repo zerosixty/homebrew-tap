@@ -318,6 +318,34 @@ fn close_before_read_removes_private_files() {
 }
 
 #[test]
+fn outside_rex_never_launches_rex_or_another_it2() {
+    let f = Fixture::new();
+    fs::write(
+        f.root.join("bin/it2"),
+        "#!/bin/sh\nprintf called > \"$HOME/other-it2-called\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(f.root.join("bin/it2"), fs::Permissions::from_mode(0o755)).unwrap();
+    for value in [None, Some(""), Some("iterm2:other")] {
+        let mut cmd = f.command();
+        cmd.env("PATH", f.root.join("bin"));
+        match value {
+            Some(v) => {
+                cmd.env("ITERM_SESSION_ID", v);
+            }
+            None => {
+                cmd.env_remove("ITERM_SESSION_ID");
+            }
+        }
+        let out = cmd.args(["session", "list"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("only in Rex"));
+    }
+    assert!(f.argv().is_empty());
+    assert!(!f.root.join("home/other-it2-called").exists());
+}
+
+#[test]
 fn missing_rex_and_spawn_error_do_not_succeed() {
     let f = Fixture::new();
     fs::remove_file(f.root.join("bin/rex")).unwrap();
