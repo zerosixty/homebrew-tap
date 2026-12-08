@@ -5,6 +5,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
+mod common;
+use common::{compiled_fixture, compiled_no_markers_fixture};
 struct Fixture {
     root: PathBuf,
 }
@@ -19,11 +22,7 @@ impl Fixture {
         fs::create_dir(root.join("bin")).unwrap();
         fs::create_dir(root.join("tmp with 'quotes")).unwrap();
         fs::create_dir(root.join("home")).unwrap();
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rex"),
-            root.join("bin/rex"),
-        )
-        .unwrap();
+        fs::copy(compiled_fixture(), root.join("bin/rex")).unwrap();
         fs::set_permissions(root.join("bin/rex"), fs::Permissions::from_mode(0o755)).unwrap();
         symlink(env!("CARGO_BIN_EXE_rex-it2"), root.join("it2")).unwrap();
         Self { root }
@@ -84,11 +83,7 @@ impl Fixture {
         let dir = self.root.join("Claude with spaces");
         if !dir.exists() {
             fs::create_dir(&dir).unwrap();
-            fs::copy(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude"),
-                dir.join("claude"),
-            )
-            .unwrap();
+            fs::copy(compiled_fixture(), dir.join("claude")).unwrap();
             fs::set_permissions(dir.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
         }
         let mut cmd = self.base(Path::new(env!("CARGO_BIN_EXE_rex-it2")));
@@ -111,11 +106,7 @@ impl Fixture {
     fn doctor(&self) -> Command {
         let mut cmd = self.launcher();
         let shell = self.root.join("login shell");
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/login-shell"),
-            &shell,
-        )
-        .unwrap();
+        fs::copy(compiled_fixture(), &shell).unwrap();
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
         if !self.root.join("bin/it2").exists() {
             symlink(env!("CARGO_BIN_EXE_rex-it2"), self.root.join("bin/it2")).unwrap();
@@ -144,6 +135,10 @@ impl Drop for Fixture {
     }
 }
 fn ok(out: Output) -> String {
+    if !out.status.success() {
+        eprintln!("STDOUT: {}", String::from_utf8_lossy(&out.stdout));
+        eprintln!("STDERR: {}", String::from_utf8_lossy(&out.stderr));
+    }
     assert!(
         out.status.success(),
         "{}",
@@ -179,7 +174,7 @@ fn doctor_rejects_foreign_login_it2() {
     let mut cmd = f.doctor();
     let foreign = f.root.join("foreign login path");
     fs::create_dir(&foreign).unwrap();
-    fs::write(foreign.join("it2"), "#!/bin/sh\nexit 0\n").unwrap();
+    fs::copy(compiled_fixture(), foreign.join("it2")).unwrap();
     fs::set_permissions(foreign.join("it2"), fs::Permissions::from_mode(0o755)).unwrap();
     let out = cmd.env("FIXTURE_LOGIN_PATH", foreign).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
@@ -200,9 +195,11 @@ fn doctor_marks_missing_markers_and_unknown_settings_as_warnings() {
     ] {
         let mut cmd = f.doctor();
         fs::write(f.root.join("home/.claude/settings.json"), settings).unwrap();
-        fs::write(
+        // Replace claude binary with a minimal one that supports --version
+        // but doesn't contain marker strings.
+        fs::copy(
+            compiled_no_markers_fixture(),
             f.root.join("Claude with spaces/claude"),
-            "#!/bin/sh\nprintf '%s\\n' 'fixture Claude version'\n",
         )
         .unwrap();
         let out = ok(cmd.output().unwrap());

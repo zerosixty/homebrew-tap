@@ -1,0 +1,25 @@
+name: rex-it2 CI
+
+on:
+  push:
+    paths:
+      - 'rex-it2/**'
+  pull_request:
+    paths:
+      - 'rex-it2/**'
+
+jobs:
+  test:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: rex-it2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run cargo fmt --check
+        run: cargo fmt --check
+      - name: Run cargo clippy
+        run: cargo clippy -- -D warnings
+      - name: Run cargo test
+        run: cargo test
