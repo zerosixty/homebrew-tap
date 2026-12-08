@@ -5,6 +5,9 @@ on:
     tags:
       - 'rex-it2-v*'
 
+permissions:
+  contents: write
+
 jobs:
   release:
     runs-on: macos-latest
@@ -17,31 +20,27 @@ jobs:
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
-      - name: Build arm64
-        run: cargo build --release --target aarch64-apple-darwin
-      - name: Build x86_64
-        run: cargo build --release --target x86_64-apple-darwin
+      - name: Build
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
 
-      - name: Package arm64
+      - name: Package
         run: |
           mkdir -p dist
-          tar -czf dist/rex-it2-aarch64-apple-darwin.tar.gz \
-            -C target/aarch64-apple-darwin/release rex-it2
-          shasum -a 256 dist/rex-it2-aarch64-apple-darwin.tar.gz \
-            > dist/rex-it2-aarch64-apple-darwin.tar.gz.sha256
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            archive="rex-it2-$target.tar.gz"
+            tar -czf "dist/$archive" -C "target/$target/release" rex-it2
+            # Run shasum inside dist so the file names in .sha256 match the downloads.
+            (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+          done
 
-      - name: Package x86_64
-        run: |
-          tar -czf dist/rex-it2-x86_64-apple-darwin.tar.gz \
-            -C target/x86_64-apple-darwin/release rex-it2
-          shasum -a 256 dist/rex-it2-x86_64-apple-darwin.tar.gz \
-            > dist/rex-it2-x86_64-apple-darwin.tar.gz.sha256
-
+      # Action inputs are relative to the repository root, not to working-directory.
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.tar.gz
-            dist/*.sha256
+            rex-it2/dist/*.tar.gz
+            rex-it2/dist/*.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

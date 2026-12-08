@@ -4,9 +4,10 @@ This document explains the command delivery choice and records local verificatio
 
 ## Use the interactive panel environment
 
-The shim uses variant B. It opens an ordinary Rex shell, then sends a short
-`source` command for a private loader. The loader executes `/bin/sh` to run the
-POSIX command supplied by Claude. The command itself stays out of terminal input.
+The shim uses variant B. It opens an ordinary Rex shell, then types the short
+line ` exec /bin/sh '<file>'`. `/bin/sh` reads the private file, which deletes
+itself and then runs the POSIX command supplied by Claude. The command itself
+stays out of terminal input.
 
 Variant A cannot preserve the ordinary panel environment on the tested machine.
 The comparison covers both the default login mode and `--interactive`, excluding
@@ -25,33 +26,39 @@ Environment equivalence failed in both modes, so A is excluded.
 All probe panes and private environment snapshots were removed after comparison.
 The probe is a local build artifact rather than part of the package.
 
-## Private command state
+## Private command file
 
-The state directory is `$TMPDIR/rex-it2-<uid>` with mode 0700 and the current
-user as owner. Directory operations use an open descriptor. Files are created
-exclusively with mode 0600, and symlinks are rejected rather than followed.
-Complete files are published by atomic rename. `libc` supplies the Unix descriptor
-operations and effective user ID, while `serde_json` parses Rex responses.
+Each pane gets one file, `rex-it2-<hex of the pane ID>.sh`, in TMPDIR. It is
+created with `create_new` and mode 0600, so an existing file or symlink is
+refused rather than followed. Pane IDs are unique and Claude runs one command in
+each new pane, so the name needs no random part, and `session close` can remove a
+file left by a `run` that was killed.
 
-Each delivery has a random filename and an exclusive pane lock, so delayed input
-cannot read a later delivery's command. The source loader replaces the panel
-shell with `/bin/sh`. The command file removes itself and the loader before
-executing the supplied command. `run` waits for reading for up to 10 seconds,
-then removes unread state on timeout. Send errors and `session close` also clean
-up state. A successful `run` confirms delivery, not the teammate's exit status.
+`run` waits up to 60 seconds for the file to disappear, because the typed line
+waits until the new shell's startup files finish. On a timeout or a Rex error it
+removes the file. A successful `run` confirms delivery, not the teammate's exit
+status. If `session close` removed the file while `run` waited, `run` reports
+delivery. Claude does not close a pane while its spawn is pending, and such a
+pane is closing anyway. The code uses only std and `serde_json`, with no unsafe
+blocks and no direct calls to system libraries.
 
-## Production shim verification
+## Teammate TERM_PROGRAM
 
-The release binary was invoked through an `it2` symlink without a TTY on
-2026-12-08. Listing contained the leader's full block ID. Split, Ctrl-U, and run
-were sent without a startup pause, and `rex capture` confirmed the full 4096-byte
-payload. `TERM_PROGRAM` matched the ordinary Rex panel. Closing a panel running
-`sleep 60` took 0.030 seconds, and a completed command also closed its own panel.
+Claude Code 2.1.339 builds the teammate command as `cd <dir> && env <Claude
+variables> <absolute path to claude> <agent arguments>`. It does not set
+TERM_PROGRAM, so a teammate gets the pane's own value even when the leader was
+started with a different one. A live probe on 2026-12-08 confirmed this. The
+shim therefore exports the leader's TERM_PROGRAM in the command file. With the
+`init` function both values are the same, so nothing changes.
 
-Private state was empty after reading, failed input delivery, and closing.
-Process tests also cover an unread command's timeout and close before reading.
-The command text was absent from the log and from the Rex argv recorded by the
-fixture. Test panels and private snapshots were removed.
+## Process test coverage
+
+Process tests run the shim against a fixture Rex CLI. They cover the exact Rex
+arguments, invalid split output, Rex errors, quoting of a 4096-byte command,
+the typed line in zsh and bash, the leader's TERM_PROGRAM, refusal of an
+existing command file, cleanup after send errors, an unread command's timeout,
+and close of a pane that already closed. The command text is absent from the
+log and from the Rex arguments recorded by the fixture.
 
 ## Launcher and shell init verification
 
@@ -63,8 +70,7 @@ finding Claude, including hard links. The release launcher prints Claude Code
 
 A fresh zsh in Rex shows the generated function through `whence -f claude`.
 Fresh zsh and bash processes verify argument forwarding and the `TERM_PROGRAM`
-guard. Their syntax checks pass, and both shells execute the source loader's
-POSIX command. Fish init and loader execution remain unverified because fish is
+guard. Their syntax checks pass, and both shells run the typed `exec /bin/sh` line. Fish init and loader execution remain unverified because fish is
 not installed.
 
 ## Temporary dev installation
@@ -87,7 +93,35 @@ and for settings that select tmux or in-process. WARN does not mean complete
 compatibility. The dev links were restored from a verified backup when linting
 failed, then reinstalled after the corrected build passed linting.
 
-## Verification status
+## Live e2e
 
-The fresh-session teammate e2e and final restoration of the temporary dev
-installation are pending. Fish remains unverified.
+`cargo test --test live -- --ignored --nocapture` passed on 2026-12-08 on the
+final shim, with Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS
+arm64. The test opens a background tab, loads `rex-it2 init zsh`, starts Claude
+with a fixed task and two named teammates, and reads files and Rex state rather
+than the screen.
+
+- A new tab shows the init function with `whence -f claude`:
+  `command rex-it2 claude "$@"`.
+- Both teammates have `backendType` `iterm2` and a `tmuxPaneId` of the form
+  `block:<id>`, and `it2 session list` shows both.
+- The first teammate opened right of the leader and the second below the first.
+  The layout rects were [0, 0, 0.5, 1] for the leader, then [0.5, 0, 0.5, 0.5]
+  and [0.5, 0.5, 0.5, 0.5].
+- Both teammates got the leader's TERM_PROGRAM.
+- Both teammates' messages reached the leader before the first `session close`.
+  The last one arrived 8.7 seconds before it.
+- Both panes were gone from the pane list within 0.1 seconds of the first close.
+  There were two close calls, and every `it2` call exited 0.
+- No command files were left in TMPDIR.
+
+The first live runs found that `session close` failed with Rex exit status 3
+when a teammate pane had already closed itself. Close now treats a pane that is
+no longer listed as closed.
+
+Two details differ from the plan. The work directory is under `target/tmp`
+rather than a `mkdtemp` directory, so teammates write inside the trusted
+project. Delivery is read from the leader's session transcript rather than its
+inbox file, because Claude empties the inbox once the leader reads it.
+
+Fish remains unverified.
