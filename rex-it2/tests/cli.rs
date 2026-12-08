@@ -463,7 +463,11 @@ fn teammate_gets_the_leader_terminal_program() {
 #[test]
 fn typed_line_runs_posix_command_from_zsh_and_bash() {
     let f = Fixture::new();
-    for shell in ["/bin/zsh", "/bin/bash"] {
+    // Linux systems often lack zsh; run the shells that exist.
+    for shell in ["/bin/zsh", "/bin/bash"]
+        .into_iter()
+        .filter(|s| Path::new(s).exists())
+    {
         let result = f.root.join("posix-result");
         let escaped = result.to_str().unwrap().replace('\'', "'\\''");
         let command = format!("value='POSIX value'; printf '%s' \"$value\" > '{escaped}'");

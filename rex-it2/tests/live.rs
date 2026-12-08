@@ -495,7 +495,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     };
     // The shim keeps its private files in the TMPDIR of Claude's shell.
     type_line(&format!(
-        " printf %s \"${{TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}}\" > {}",
+        " printf %s \"${{TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)}}\" > {}",
         quote(&tmpdir)
     ))?;
     let temp_dir = wait_for("the tab's TMPDIR", 15 * SECOND, 2 * POLL, || {

@@ -19,6 +19,14 @@ brew install zerosixty/tap/rex-it2 && it2 init
 
 Claude Code uses this teammate mode only when `ITERM_SESSION_ID` is set, and any value works. Nothing else needs to be set up.
 
+Without Homebrew, this installs `it2` to `~/.local/bin` and runs `it2 init`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zerosixty/homebrew-tap/master/install.sh | sh
+```
+
+Requires macOS with [Rex](https://www.superlogical.com/rex) and Claude Code. Tested with Rex 1.0.1 and Claude Code 2.1.339.
+
 ## Usage
 
 Run `claude` in a Rex tab and ask it to start named teammates. The first teammate opens to the right of the leader, and each next one opens below the previous one.

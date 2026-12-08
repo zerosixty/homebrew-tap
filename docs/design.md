@@ -100,10 +100,11 @@ and from the Rex arguments recorded by the fixture.
 ## Live e2e
 
 `cargo test --test live -- --ignored --nocapture` passed on 2026-12-08 with
-Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS arm64, on a release
-build before installation. The test opens a background tab and starts plain
-Claude with only the settings that `it2 init` writes to a scratch HOME, passed
-with `--settings`, and no shell setup. It reads files and Rex state rather than the screen.
+Rex 1.0.1 (API revision 31) and Claude Code 2.1.339 on macOS arm64, against the
+`it2` installed from the tap with `brew install zerosixty/tap/rex-it2`. The test
+opens a background tab and starts plain Claude with only the settings that
+`it2 init` writes to a scratch HOME, passed with `--settings`, and no shell
+setup. It reads files and Rex state rather than the screen.
 
 - Both teammates have `backendType` `iterm2` and a `tmuxPaneId` of the form
   `block:<id>`, and `it2 session list` shows both.
@@ -112,10 +113,18 @@ with `--settings`, and no shell setup. It reads files and Rex state rather than 
   and [0.5, 0.5, 0.5, 0.5].
 - Both teammates got the leader's TERM_PROGRAM.
 - Both teammates' messages reached the leader before the first `session close`,
-  the last one 9.0 seconds before it.
-- Both panes were gone from the pane list 0.1 seconds after the first close.
-  There were two close calls, and every `it2` call exited 0.
+  the last one 10.8 seconds before it.
+- Both panes were gone from the pane list 0.07 to 0.75 seconds after the first
+  close. There were two close calls, and every `it2` call exited 0.
 - No command files were left in TMPDIR.
+
+Two runs of the test in parallel, each with its own leader in its own
+background tab, also passed on a release build. Each leader's teammates opened
+in its own tab, while focus stayed in a third tab. A leader started from a
+custom shell function that sets `ITERM_SESSION_ID` and `TERM_PROGRAM` itself
+also worked with the installed `it2`, and its teammate got that
+`TERM_PROGRAM`. The x86_64 release binary ran `--version` and `init` under
+Rosetta; the live test ran on arm64 only.
 
 The first live runs found that `session close` failed with Rex exit status 3
 when a teammate pane had already closed itself. Close now treats a pane that is

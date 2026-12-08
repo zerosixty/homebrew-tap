@@ -20,6 +20,11 @@ a file that is not a JSON object, and changes nothing when both settings are
 already there. Homebrew runs formula install and post-install steps in a sandbox
 that cannot write the home directory, so the formula cannot do this itself.
 
+`install.sh` installs the latest release without Homebrew. It picks the arm64
+or x86_64 archive, checks it against the release's `.sha256` file, installs
+`it2` to `~/.local/bin` or `$REX_IT2_BIN_DIR`, runs `it2 init`, and warns when
+the login shell finds a different `it2`.
+
 Claude finds `it2` with `$SHELL -lc 'command -v it2'`, so Homebrew's `bin`
 directory must be in the login shell's PATH and no other `it2` may come before
 it.
