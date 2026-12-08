@@ -1,6 +1,6 @@
 # rex-it2
 
-Claude Code teammate panes in [Rex](https://github.com/superlogical/rex).
+Claude Code teammate panes in [Rex](https://www.superlogical.com/rex).
 
 ## Installation
 
@@ -14,16 +14,15 @@ After installation, add to your shell rc-file (zsh/bash/fish):
 eval "$(rex-it2 init zsh)"  # or bash, fish
 ```
 
-Open a new Rex block and run `claude`. The first named teammate opens to the right of the leader, each subsequent one below the previous. When teammates stop, their panes close automatically.
+Open a new Rex tab and run `claude`. The first named teammate opens to the right of the leader, each subsequent one below the previous. When teammates stop, their panes close automatically.
 
 ## Usage
 
 ```bash
-# In a Rex block:
+# In a Rex tab:
 claude                    # Start Claude with teammate support
 
-# Inside Claude:
-# Use /teammate to create named teammates
+# Inside Claude, ask it to start named teammates.
 ```
 
 ## Commands
@@ -38,11 +37,11 @@ claude                    # Start Claude with teammate support
 
 ## Contract
 
-- Works only inside Rex blocks (`ITERM_SESSION_ID` with `rex:` prefix)
+- Works only inside Rex panes (`ITERM_SESSION_ID` with `rex:` prefix)
 - Preserves `TERM_PROGRAM` and link settings
 - Does not add terminal settings to teammate environment
 - Teammate messages delivered via Claude inbox, not panes
-- All e2e: finish turn, receive messages from live teammates, then stop
+- In tests, finish the turn and receive messages from live teammates before stopping them
 
 ## Doctor Checks
 
@@ -61,6 +60,18 @@ OK = confirmed, WARN = unverified/needs attention, FAIL = must fix.
 - Fish shell unverified (not installed on test machine)
 - No terminal link config in teammate environment
 - Package does not modify your rc-files automatically
+
+## Development
+
+From `rex-it2/`: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`.
+
+The live end-to-end test needs Rex, Claude Code and an installed `rex-it2`, so a plain `cargo test` skips it. Run it from any Rex pane:
+
+```bash
+cargo test --test live -- --ignored --nocapture
+```
+
+It opens a background tab, starts Claude with two teammates, and checks the pane layout, message delivery and pane cleanup. It needs no input. On failure it keeps the tab open and prints the command that closes it.
 
 ## License
 
