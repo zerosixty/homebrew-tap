@@ -67,6 +67,14 @@ guard. Their syntax checks pass, and both shells execute the source loader's
 POSIX command. Fish init and loader execution remain unverified because fish is
 not installed.
 
+## Temporary dev installation
+
+The existing shim was inspected and copied to an exclusive backup before
+replacement. Both dev names resolve to the release binary in the login zsh PATH,
+and `it2 session list` succeeds with the Rex session ID set. Permanent shell
+startup files are unchanged. Backup contents are verified by SHA-256.
+
 ## Verification status
 
-Doctor checks and the fresh-session teammate e2e are pending.
+Doctor checks, the fresh-session teammate e2e, and restoration of the temporary
+dev installation are pending.
