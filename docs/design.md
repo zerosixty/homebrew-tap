@@ -74,7 +74,20 @@ replacement. Both dev names resolve to the release binary in the login zsh PATH,
 and `it2 session list` succeeds with the Rex session ID set. Permanent shell
 startup files are unchanged. Backup contents are verified by SHA-256.
 
+## Doctor verification
+
+Doctor on the dev installation reports the current Rex block, successful listing,
+package discovery in the login shell, Claude Code 2.1.337, and the backend markers
+as OK. A login zsh with a foreign `it2` first in PATH produces FAIL and exit 1.
+The ordinary dev installation exits 0 with WARN for the parent shell function,
+which a child process cannot verify. Marker presence is only a static check.
+
+Process tests also confirm WARN for missing backend markers and unknown settings,
+and for settings that select tmux or in-process. WARN does not mean complete
+compatibility. The dev links were restored from a verified backup when linting
+failed, then reinstalled after the corrected build passed linting.
+
 ## Verification status
 
-Doctor checks, the fresh-session teammate e2e, and restoration of the temporary
-dev installation are pending.
+The fresh-session teammate e2e and final restoration of the temporary dev
+installation are pending. Fish remains unverified.

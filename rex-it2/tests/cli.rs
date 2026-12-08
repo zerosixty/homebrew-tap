@@ -108,6 +108,30 @@ impl Fixture {
         cmd
     }
 
+    fn doctor(&self) -> Command {
+        let mut cmd = self.launcher();
+        let shell = self.root.join("login shell");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/login-shell"),
+            &shell,
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        if !self.root.join("bin/it2").exists() {
+            symlink(env!("CARGO_BIN_EXE_rex-it2"), self.root.join("bin/it2")).unwrap();
+        }
+        fs::create_dir_all(self.root.join("home/.claude")).unwrap();
+        fs::write(
+            self.root.join("home/.claude/settings.json"),
+            r#"{"teammateMode":"iterm2"}"#,
+        )
+        .unwrap();
+        cmd.env("SHELL", shell)
+            .env("FIXTURE_LOGIN_PATH", self.root.join("bin"))
+            .arg("doctor");
+        cmd
+    }
+
     fn assert_empty_state(&self) {
         if self.state().exists() {
             assert!(fs::read_dir(self.state()).unwrap().next().is_none());
@@ -136,6 +160,64 @@ fn nul_fields(path: &Path) -> Vec<Vec<u8>> {
         .collect();
     assert_eq!(fields.pop(), Some(vec![]));
     fields
+}
+
+#[test]
+fn doctor_reports_verified_facts_and_parent_shell_warning() {
+    let f = Fixture::new();
+    let out = ok(f.doctor().output().unwrap());
+    assert!(!out.contains("FAIL"));
+    assert!(out.contains("OK login it2: resolves to this package"));
+    assert!(out.contains("OK Claude CLI version: fixture Claude"));
+    assert!(out.contains("markers are present; runtime compatibility still needs e2e"));
+    assert!(out.contains("WARN init: parent shell function is unverified"));
+}
+
+#[test]
+fn doctor_rejects_foreign_login_it2() {
+    let f = Fixture::new();
+    let mut cmd = f.doctor();
+    let foreign = f.root.join("foreign login path");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("it2"), "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(foreign.join("it2"), fs::Permissions::from_mode(0o755)).unwrap();
+    let out = cmd.env("FIXTURE_LOGIN_PATH", foreign).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("FAIL login it2: another command shadows this package")
+    );
+}
+
+#[test]
+fn doctor_marks_missing_markers_and_unknown_settings_as_warnings() {
+    let f = Fixture::new();
+    for settings in [
+        r#"{"teammateMode":"tmux"}"#,
+        r#"{"teammateMode":"in-process"}"#,
+        "{bad",
+        "{}",
+    ] {
+        let mut cmd = f.doctor();
+        fs::write(f.root.join("home/.claude/settings.json"), settings).unwrap();
+        fs::write(
+            f.root.join("Claude with spaces/claude"),
+            "#!/bin/sh\nprintf '%s\\n' 'fixture Claude version'\n",
+        )
+        .unwrap();
+        let out = ok(cmd.output().unwrap());
+        assert!(!out.contains("FAIL"));
+        assert!(out.contains("WARN Claude backend: expected markers are missing"));
+        assert!(out.contains("WARN teammateMode:"));
+    }
+}
+
+#[test]
+fn doctor_reports_missing_rex_environment_as_failure() {
+    let f = Fixture::new();
+    let out = f.doctor().env_remove("REX_BLOCK").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("FAIL Rex environment:"));
 }
 
 #[test]
