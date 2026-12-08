@@ -80,6 +80,12 @@ replacement. Both dev names resolve to the release binary in the login zsh PATH,
 and `it2 session list` succeeds with the Rex session ID set. Permanent shell
 startup files are unchanged. Backup contents are verified by SHA-256.
 
+After the final live e2e, the `rex-it2` dev link was removed and the original
+`it2` was restored from its backup. `cmp` confirms that the restored file and
+both backups are identical, and the login zsh resolves `it2` to it again. Until
+Homebrew installs the package, doctor reports FAIL for `login it2` on this
+machine, and the live e2e cannot run there.
+
 ## Doctor verification
 
 Doctor on the dev installation reports the current Rex block, successful listing,
@@ -109,10 +115,10 @@ than the screen.
   The layout rects were [0, 0, 0.5, 1] for the leader, then [0.5, 0, 0.5, 0.5]
   and [0.5, 0.5, 0.5, 0.5].
 - Both teammates got the leader's TERM_PROGRAM.
-- Both teammates' messages reached the leader before the first `session close`.
-  The last one arrived 8.7 seconds before it.
-- Both panes were gone from the pane list within 0.1 seconds of the first close.
-  There were two close calls, and every `it2` call exited 0.
+- Both teammates' messages reached the leader before the first `session close`,
+  the last one 8.7 to 10.0 seconds before it in the runs on the final shim.
+- Both panes were gone from the pane list 0.07 to 1.07 seconds after the first
+  close. There were two close calls, and every `it2` call exited 0.
 - No command files were left in TMPDIR.
 
 The first live runs found that `session close` failed with Rex exit status 3
