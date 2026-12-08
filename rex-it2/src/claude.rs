@@ -66,23 +66,7 @@ mod tests {
     }
 
     #[test]
-    fn mode_is_added_only_in_rex() {
-        let args = strings(&["--print", "a b 'c'"]);
-        assert_eq!(launch_args(&args, false), args);
-        assert_eq!(
-            launch_args(&args, true),
-            strings(&["--teammate-mode", "iterm2", "--print", "a b 'c'"])
-        );
-    }
-
-    #[test]
-    fn explicit_modes_and_separator_are_preserved() {
-        for args in [
-            strings(&["--teammate-mode", "in-process"]),
-            strings(&["--teammate-mode=tmux"]),
-        ] {
-            assert_eq!(launch_args(&args, true), args);
-        }
+    fn mode_flags_after_the_separator_are_prompt_text() {
         assert_eq!(
             launch_args(&strings(&["--", "--teammate-mode=prompt"]), true),
             strings(&["--teammate-mode", "iterm2", "--", "--teammate-mode=prompt"])

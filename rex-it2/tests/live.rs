@@ -27,6 +27,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 type Check = Result<(), String>;
 
 const EPS: f64 = 1e-6;
+/// Some users start Claude with their own TERM_PROGRAM. Teammates must get it too.
+const LEADER_TERMINAL: &str = "rex-it2-e2e";
 const SECOND: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(100);
 
@@ -221,16 +223,23 @@ fn iso_ms(value: &str) -> Option<i64> {
     Some(((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + millis)
 }
 
-fn teammate_prompt(token: &Path) -> String {
-    let path = quote(token);
+fn teammate_prompt(token: &Path, terminal: &Path) -> String {
+    let (path, terminal) = (quote(token), quote(terminal));
     format!(
-        "Run exactly this one Bash command: pwd && uuidgen > {path} && cat {path} . \
+        "Run exactly this one Bash command: pwd && printenv TERM_PROGRAM > {terminal} && \
+         uuidgen > {path} && cat {path} . \
          Then send one message to team-lead with SendMessage that contains the pwd output \
          and the token that the command printed. Then stop and wait. Do nothing else."
     )
 }
 
-fn leader_prompt(a: &str, b: &str, tokens: &BTreeMap<String, PathBuf>) -> String {
+fn leader_prompt(a: &str, b: &str, dir: &Path) -> String {
+    let prompt = |name: &str| {
+        teammate_prompt(
+            &dir.join(format!("{name}.token")),
+            &dir.join(format!("{name}.term")),
+        )
+    };
     format!(
         "This is an automated end-to-end test of teammate panes. Follow these steps exactly \
          and do nothing else. Do not read or edit files and do not run commands yourself.\n\
@@ -242,8 +251,8 @@ fn leader_prompt(a: &str, b: &str, tokens: &BTreeMap<String, PathBuf>) -> String
          3. Then end your turn immediately. Do not sleep, poll or check on the teammates.\n\
          4. When messages from both {a} and {b} have arrived, shut both teammates down, \
          then end your turn.",
-        pa = teammate_prompt(&tokens[a]),
-        pb = teammate_prompt(&tokens[b]),
+        pa = prompt(a),
+        pb = prompt(b),
     )
 }
 
@@ -407,7 +416,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         .open(&it2_log)
         .map_err(|e| e.to_string())?;
     let prompt = run.dir.join("prompt.txt");
-    fs::write(&prompt, leader_prompt(&a, &b, &token_paths)).map_err(|e| e.to_string())?;
+    fs::write(&prompt, leader_prompt(&a, &b, &run.dir)).map_err(|e| e.to_string())?;
     let whence = run.dir.join("whence.txt");
     let tmpdir = run.dir.join("tmpdir.txt");
 
@@ -474,7 +483,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
 
     let started = now_ms();
     type_line(&format!(
-        " export REX_IT2_LOG={}; claude --permission-mode default \"$(cat {})\"",
+        " export TERM_PROGRAM={LEADER_TERMINAL} REX_IT2_LOG={}; claude --permission-mode default \"$(cat {})\"",
         quote(&it2_log),
         quote(&prompt)
     ))?;
@@ -570,6 +579,18 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         "leader received both teammates' tokens",
         true,
         format!("message times {received:?}"),
+    )?;
+    let terminals = [&a, &b].map(|name| {
+        let path = run.dir.join(format!("{name}.term"));
+        fs::read_to_string(path)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    });
+    run.check(
+        "teammates get the leader's TERM_PROGRAM",
+        terminals.iter().all(|t| t == LEADER_TERMINAL),
+        format!("{terminals:?}"),
     )?;
     let close_ms = wait_for("the first it2 session close", 300 * SECOND, POLL, || {
         let log = fs::read_to_string(&it2_log).ok()?;

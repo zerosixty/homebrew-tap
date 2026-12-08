@@ -54,10 +54,10 @@ impl Fixture {
     fn tmp(&self) -> PathBuf {
         self.root.join("tmp with 'quotes")
     }
-    fn state(&self) -> PathBuf {
-        // SAFETY: geteuid has no arguments or preconditions.
-        self.tmp()
-            .join(format!("rex-it2-{}", unsafe { libc::geteuid() }))
+    /// The shim's command file for a pane: rex-it2-<hex of the ID>.sh.
+    fn command_file(&self, id: &str) -> PathBuf {
+        let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
+        self.tmp().join(format!("rex-it2-{hex}.sh"))
     }
     fn argv(&self) -> Vec<Vec<String>> {
         let b = fs::read(self.root.join("argv")).unwrap_or_default();
@@ -123,10 +123,14 @@ impl Fixture {
         cmd
     }
 
-    fn assert_empty_state(&self) {
-        if self.state().exists() {
-            assert!(fs::read_dir(self.state()).unwrap().next().is_none());
-        }
+    /// TMPDIR holds only what the shim creates, so it must end up empty.
+    fn assert_empty_tmpdir(&self) {
+        let left: Vec<_> = fs::read_dir(self.tmp())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert!(left.is_empty(), "files left in TMPDIR: {left:?}");
     }
 }
 impl Drop for Fixture {
@@ -359,7 +363,7 @@ fn session_contract_uses_separate_rex_arguments() {
             vec!["block", "close", "block:new"]
         ]
     );
-    f.assert_empty_state();
+    f.assert_empty_tmpdir();
 }
 
 #[test]
@@ -387,7 +391,8 @@ fn invalid_json_and_rex_errors_are_failures() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
+    // Rex never receives the command, so its error message is shown as is.
+    assert!(String::from_utf8_lossy(&out.stderr).contains("fixture failure"));
     assert_eq!(f.call(&["session", "unknown"]).status.code(), Some(2));
 }
 
@@ -417,7 +422,7 @@ fn shell_delivery_preserves_quotes_and_hides_command() {
     assert!(!log.contains("supplied-secret"));
     assert!(log.contains("command_bytes="));
     assert!(log.contains("teammate result=unknown"));
-    f.assert_empty_state();
+    f.assert_empty_tmpdir();
 }
 
 #[test]
@@ -432,42 +437,16 @@ fn send_and_enter_errors_remove_private_state() {
             .unwrap();
         assert_eq!(out.status.code(), Some(1));
         assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
-        f.assert_empty_state();
+        f.assert_empty_tmpdir();
     }
 }
 
 #[test]
-fn state_directory_symlink_and_wrong_permissions_are_rejected() {
+fn existing_command_file_or_symlink_is_not_followed() {
     let f = Fixture::new();
-    let other = f.root.join("other");
-    fs::create_dir(&other).unwrap();
-    symlink(&other, f.state()).unwrap();
-    assert_eq!(
-        f.call(&["session", "run", "-s", "block:new", "echo private"])
-            .status
-            .code(),
-        Some(1)
-    );
-    assert!(fs::read_dir(&other).unwrap().next().is_none());
-    fs::remove_file(f.state()).unwrap();
-    fs::create_dir(f.state()).unwrap();
-    fs::set_permissions(f.state(), fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(
-        f.call(&["session", "run", "-s", "block:new", "echo private"])
-            .status
-            .code(),
-        Some(1)
-    );
-}
-
-#[test]
-fn command_state_symlink_is_not_followed() {
-    let f = Fixture::new();
-    DirBuilder::new().mode(0o700).create(f.state()).unwrap();
     let target = f.root.join("keep");
     fs::write(&target, "original").unwrap();
-    // Hex encoding of the pane ID block:new.
-    symlink(&target, f.state().join("626c6f636b3a6e6577.lock")).unwrap();
+    symlink(&target, f.command_file("block:new")).unwrap();
     assert_eq!(
         f.call(&["session", "run", "-s", "block:new", "echo private"])
             .status
@@ -475,21 +454,12 @@ fn command_state_symlink_is_not_followed() {
         Some(1)
     );
     assert_eq!(fs::read_to_string(&target).unwrap(), "original");
+    assert!(f.argv().is_empty());
 }
-
 #[test]
-fn close_removes_pending_files_even_if_rex_fails() {
+fn close_removes_a_left_command_file_even_if_rex_fails() {
     let f = Fixture::new();
-    DirBuilder::new().mode(0o700).create(f.state()).unwrap();
-    for suffix in ["cmd", "source"] {
-        fs::write(
-            f.state()
-                .join(format!("626c6f636b3a6e6577-{}.{suffix}", "a".repeat(32))),
-            "private",
-        )
-        .unwrap();
-    }
-    fs::write(f.state().join("626c6f636b3a6e6577.lock"), "private").unwrap();
+    fs::write(f.command_file("block:new"), "private").unwrap();
     let out = f
         .command()
         .env("FIXTURE_FAIL", "block")
@@ -497,9 +467,8 @@ fn close_removes_pending_files_even_if_rex_fails() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
-    f.assert_empty_state();
+    f.assert_empty_tmpdir();
 }
-
 #[test]
 fn close_of_a_pane_that_already_closed_succeeds() {
     let f = Fixture::new();
@@ -519,55 +488,18 @@ fn close_of_a_pane_that_already_closed_succeeds() {
 #[test]
 fn unread_command_times_out_and_is_removed() {
     let f = Fixture::new();
-    let start = std::time::Instant::now();
-    let out = f.call(&["session", "run", "-s", "block:new", "supplied-secret"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(start.elapsed() >= std::time::Duration::from_secs(10));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("within 10 seconds"));
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
-    f.assert_empty_state();
-}
-
-#[test]
-fn close_before_read_removes_private_files() {
-    use std::time::{Duration, Instant};
-    let f = Fixture::new();
-    let mut child = f
+    let out = f
         .command()
+        .env("REX_IT2_TEST_READ_TIMEOUT_MS", "300")
         .args(["session", "run", "-s", "block:new", "supplied-secret"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .output()
         .unwrap();
-    let start = Instant::now();
-    while !f.root.join("source").exists() && start.elapsed() < Duration::from_secs(2) {
-        // Rex has not read the loader. Wait until both files have been published.
-        if f.state().exists()
-            && fs::read_dir(f.state())
-                .unwrap()
-                .filter_map(|e| e.ok())
-                .any(|e| e.path().extension().is_some_and(|s| s == "source"))
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(start.elapsed() < Duration::from_secs(2));
-    for entry in fs::read_dir(f.state()).unwrap() {
-        assert_eq!(
-            fs::metadata(entry.unwrap().path())
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
-    }
-    ok(f.call(&["session", "close", "-f", "-s", "block:new"]));
-    assert!(!child.wait().unwrap().success());
-    f.assert_empty_state();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("did not read its command"));
+    assert!(!stderr.contains("supplied-secret"));
+    f.assert_empty_tmpdir();
 }
-
 #[test]
 fn outside_rex_never_launches_rex_or_another_it2() {
     let f = Fixture::new();
@@ -597,7 +529,32 @@ fn outside_rex_never_launches_rex_or_another_it2() {
 }
 
 #[test]
-fn source_loader_runs_posix_command_from_zsh_and_bash() {
+fn teammate_gets_the_leader_terminal_program() {
+    let f = Fixture::new();
+    let result = f.root.join("terminal");
+    let escaped = result.to_str().unwrap().replace('\'', "'\\''");
+    let command = format!("printf '%s' \"$TERM_PROGRAM\" > '{escaped}'");
+    for (leader, expected) in [
+        (Some("leader terminal"), "leader terminal"),
+        (None, "pane-default"),
+    ] {
+        let mut cmd = f.command();
+        cmd.env("FIXTURE_EXEC_SOURCE", "1");
+        match leader {
+            Some(value) => cmd.env("TERM_PROGRAM", value),
+            None => cmd.env_remove("TERM_PROGRAM"),
+        };
+        ok(cmd
+            .args(["session", "run", "-s", "block:new", &command])
+            .output()
+            .unwrap());
+        assert_eq!(fs::read_to_string(&result).unwrap(), expected);
+        f.assert_empty_tmpdir();
+    }
+}
+
+#[test]
+fn typed_line_runs_posix_command_from_zsh_and_bash() {
     let f = Fixture::new();
     for shell in ["/bin/zsh", "/bin/bash"] {
         let result = f.root.join("posix-result");
@@ -610,7 +567,7 @@ fn source_loader_runs_posix_command_from_zsh_and_bash() {
             .output()
             .unwrap());
         assert_eq!(fs::read_to_string(result).unwrap(), "POSIX value");
-        f.assert_empty_state();
+        f.assert_empty_tmpdir();
     }
 }
 

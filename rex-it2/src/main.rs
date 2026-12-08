@@ -9,7 +9,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -46,20 +46,10 @@ fn log_event(role: &str, event: &str) {
         .append(true)
         .create(true)
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
     else {
         return;
     };
-    let Ok(meta) = file.metadata() else { return };
-    // SAFETY: geteuid has no arguments or preconditions.
-    if !meta.is_file()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.mode() & 0o777 != 0o600
-        || meta.nlink() != 1
-    {
-        return;
-    }
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -67,16 +57,12 @@ fn log_event(role: &str, event: &str) {
     let _ = writeln!(file, "{time} role={role} {event}");
 }
 
-fn dispatch(args: &[OsString]) -> Result<()> {
+fn dispatch(it2: bool, args: &[OsString]) -> Result<()> {
     if args == [OsString::from("--version")] {
         println!("rex-it2 {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let role = env::args_os().next().unwrap_or_default();
-    if Path::new(&role)
-        .file_name()
-        .is_some_and(|name| name == "it2")
-    {
+    if it2 {
         return it2::run(args);
     }
     match args.first().and_then(|a| a.to_str()) {
@@ -100,17 +86,14 @@ fn dispatch(args: &[OsString]) -> Result<()> {
 }
 
 fn main() {
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
-    let role = if env::args_os()
+    let mut argv = env::args_os();
+    let it2 = argv
         .next()
-        .is_some_and(|p| Path::new(&p).file_name().is_some_and(|n| n == "it2"))
-    {
-        "it2"
-    } else {
-        "rex-it2"
-    };
+        .is_some_and(|p| Path::new(&p).file_name().is_some_and(|n| n == "it2"));
+    let args: Vec<OsString> = argv.collect();
+    let role = if it2 { "it2" } else { "rex-it2" };
     log_event(role, "start");
-    match dispatch(&args) {
+    match dispatch(it2, &args) {
         Ok(()) => log_event(role, "exit=0"),
         Err(error) => {
             eprintln!("rex-it2: {}", error.message);

@@ -15,7 +15,7 @@ fn write_args(path: &Path, args: &[String], append: bool, separator: bool) {
 fn rex(args: &[String]) -> i32 {
     write_args(Path::new(&env::var_os("FIXTURE_LOG").unwrap()), args, true, true);
     if env::var("FIXTURE_FAIL").ok().as_deref() == args.first().map(String::as_str) {
-        eprintln!("fixture failed (private input must not be echoed) supplied-secret");
+        eprintln!("Error: fixture failure");
         return 7;
     }
     match args.first().map(String::as_str) {
@@ -29,13 +29,11 @@ fn rex(args: &[String]) -> i32 {
             fs::write(env::var_os("FIXTURE_SOURCE").unwrap(), &args[4]).unwrap();
         }
         Some("send-key") if env::var("FIXTURE_EXEC_SOURCE").as_deref() == Ok("1") => {
-            let source = fs::read_to_string(env::var_os("FIXTURE_SOURCE").unwrap()).unwrap();
-            // Execute the actual generated loader. The fixture itself is Rust.
-            let (shell, source) = match env::var_os("FIXTURE_SOURCE_SHELL") {
-                Some(shell) => (shell, source),
-                None => ("/bin/sh".into(), format!(". {}", source.strip_prefix(" source ").unwrap())),
-            };
-            let error = Command::new(shell).arg("-c").arg(source).exec();
+            let line = fs::read_to_string(env::var_os("FIXTURE_SOURCE").unwrap()).unwrap();
+            // Run the typed line as a new pane's shell would, with the pane's own
+            // TERM_PROGRAM.
+            let shell = env::var_os("FIXTURE_SOURCE_SHELL").unwrap_or_else(|| "/bin/sh".into());
+            let error = Command::new(shell).arg("-c").arg(line).env("TERM_PROGRAM", "pane-default").exec();
             eprintln!("fixture shell exec failed: {error}");
             return 1;
         }
@@ -44,12 +42,13 @@ fn rex(args: &[String]) -> i32 {
     0
 }
 
+/// Doctor scans the Claude binary for these strings, so they must stay in it.
+static BACKEND_MARKERS: &str = "ITermBackend Created new pane:";
+
 fn claude(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("--version") {
         println!("fixture Claude 0.0");
-        if env::var_os("FIXTURE_PRINT_MARKERS").is_some() {
-            println!("Created new pane: ITermBackend");
-        }
+        std::hint::black_box(BACKEND_MARKERS);
         return 0;
     }
     // Keep byte-for-byte OS arguments, including non-UTF-8 values.

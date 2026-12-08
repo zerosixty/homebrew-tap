@@ -27,7 +27,7 @@ enum Session {
 }
 
 fn parse(args: &[String]) -> Result<Session> {
-    if args == ["app", "version"] || args == ["--version"] {
+    if args == ["app", "version"] {
         return Ok(Session::Version);
     }
     if args.first().map(String::as_str) != Some("session") {
@@ -127,7 +127,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Session::List => "session list".to_owned(),
         Session::Split { vertical, .. } => format!("session split vertical={vertical}"),
         Session::Send { text, .. } => format!("session send text_bytes={}", text.len()),
-        Session::Run { .. } => "session run".to_owned(),
+        Session::Run { command, .. } => format!("session run command_bytes={}", command.len()),
         Session::Close { .. } => "session close".to_owned(),
         Session::Version => unreachable!(),
     };

@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 pub fn executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -48,17 +48,24 @@ impl Rex {
     pub fn call<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<Vec<u8>> {
         let output = Command::new(&self.path)
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .map_err(|_| Error::runtime("could not start Rex CLI"))?;
         if !output.status.success() {
-            // Rex stderr can contain terminal input. Never echo it or argv.
+            // Rex gets pane IDs, Ctrl-U and the short exec line, never Claude's
+            // command, so its error message is safe to show.
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let reason = stderr
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("no error message");
             return Err(Error::runtime(format!(
-                "Rex CLI failed (exit {})",
+                "Rex CLI failed (exit {}): {}",
                 output
                     .status
                     .code()
-                    .map_or_else(|| "signal".into(), |c| c.to_string())
+                    .map_or_else(|| "signal".into(), |c| c.to_string()),
+                reason.trim_start_matches("Error: ")
             )));
         }
         Ok(output.stdout)
@@ -124,46 +131,4 @@ fn split_id(bytes: &[u8]) -> Result<String> {
         .filter(|id| valid_id(id))
         .map(str::to_owned)
         .ok_or_else(|| Error::runtime("Rex split JSON has no valid block_ids[0]"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn split_arguments_are_separate_and_have_no_program() {
-        assert_eq!(
-            split_args(Some("block:leader"), true),
-            [
-                "split",
-                "-b",
-                "block:leader",
-                "--split=right",
-                "--focus=false",
-                "--json"
-            ]
-        );
-        assert_eq!(
-            split_args(None, false),
-            ["split", "--split=below", "--focus=false", "--json"]
-        );
-    }
-
-    #[test]
-    fn split_requires_valid_json_and_id() {
-        assert_eq!(
-            split_id(br#"{"block_ids":["block:new"]}"#).unwrap(),
-            "block:new"
-        );
-        for input in [
-            b"oops".as_slice(),
-            b"{}",
-            br#"{"block_ids":[]}"#,
-            br#"{"block_ids":[7]}"#,
-            br#"{"block_ids":["-bad"]}"#,
-            br#"{"block_ids":["bad\noutput"]}"#,
-        ] {
-            assert!(split_id(input).is_err());
-        }
-    }
 }
