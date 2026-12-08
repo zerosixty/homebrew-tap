@@ -1,0 +1,8 @@
+#!/bin/sh
+# These are the backend markers doctor checks, not a compatibility guarantee.
+# Created new pane: ITermBackend
+set -eu
+if [ "${1-}" = --version ]; then printf '%s\n' 'fixture Claude 0.0'; exit 0; fi
+printf '%s\000' "$@" > "$CLAUDE_FIXTURE_LOG"
+printf '%s\000' "${TERM_PROGRAM-}" "${ITERM_SESSION_ID-}" "${UNRELATED-}" > "$CLAUDE_FIXTURE_ENV"
+exit "${CLAUDE_FIXTURE_EXIT-0}"

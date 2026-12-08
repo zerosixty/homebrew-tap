@@ -30,7 +30,11 @@ impl Fixture {
     }
 
     fn command(&self) -> Command {
-        let mut cmd = Command::new(self.root.join("it2"));
+        self.base(&self.root.join("it2"))
+    }
+
+    fn base(&self, program: &Path) -> Command {
+        let mut cmd = Command::new(program);
         cmd.env_clear()
             .env("HOME", self.root.join("home"))
             .env("PATH", "/usr/bin:/bin")
@@ -76,6 +80,34 @@ impl Fixture {
             .filter(|v| !v.is_empty())
             .collect()
     }
+    fn launcher(&self) -> Command {
+        let dir = self.root.join("Claude with spaces");
+        if !dir.exists() {
+            fs::create_dir(&dir).unwrap();
+            fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude"),
+                dir.join("claude"),
+            )
+            .unwrap();
+            fs::set_permissions(dir.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut cmd = self.base(Path::new(env!("CARGO_BIN_EXE_rex-it2")));
+        cmd.env(
+            "PATH",
+            std::env::join_paths([
+                self.root.join("bin"),
+                dir,
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+            ])
+            .unwrap(),
+        )
+        .env("CLAUDE_FIXTURE_LOG", self.root.join("claude-argv"))
+        .env("CLAUDE_FIXTURE_ENV", self.root.join("claude-env"))
+        .env("UNRELATED", "unchanged 'value' with spaces");
+        cmd
+    }
+
     fn assert_empty_state(&self) {
         if self.state().exists() {
             assert!(fs::read_dir(self.state()).unwrap().next().is_none());
@@ -94,6 +126,130 @@ fn ok(out: Output) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
+}
+
+fn nul_fields(path: &Path) -> Vec<Vec<u8>> {
+    let mut fields: Vec<_> = fs::read(path)
+        .unwrap()
+        .split(|b| *b == 0)
+        .map(|s| s.to_vec())
+        .collect();
+    assert_eq!(fields.pop(), Some(vec![]));
+    fields
+}
+
+#[test]
+fn launcher_preserves_args_env_and_exec_exit_status() {
+    let f = Fixture::new();
+    let log = f.root.join("launcher.log");
+    let out = f
+        .launcher()
+        .env("TERM_PROGRAM", "personal-terminal-value")
+        .env("REX_IT2_LOG", &log)
+        .env("CLAUDE_FIXTURE_EXIT", "23")
+        .args(["claude", "--print", "prompt with 'quotes'"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(23));
+    assert_eq!(
+        nul_fields(&f.root.join("claude-argv")),
+        [
+            b"--teammate-mode".to_vec(),
+            b"iterm2".to_vec(),
+            b"--print".to_vec(),
+            b"prompt with 'quotes'".to_vec()
+        ]
+    );
+    assert_eq!(
+        nul_fields(&f.root.join("claude-env")),
+        [
+            b"personal-terminal-value".to_vec(),
+            b"rex:block:leader".to_vec(),
+            b"unchanged 'value' with spaces".to_vec()
+        ]
+    );
+    let log = fs::read_to_string(log).unwrap();
+    assert!(log.contains("handoff result=unknown"));
+    assert!(!log.contains("exit=0") && !log.contains("prompt with"));
+}
+
+#[test]
+fn launcher_respects_user_modes_and_outside_rex_environment() {
+    let f = Fixture::new();
+    for args in [
+        vec!["--teammate-mode", "in-process", "--print", "prompt"],
+        vec!["--teammate-mode=tmux", "--print", "prompt"],
+    ] {
+        let mut cmd = f.launcher();
+        cmd.arg("claude").args(&args);
+        ok(cmd.output().unwrap());
+        assert_eq!(
+            nul_fields(&f.root.join("claude-argv")),
+            args.iter()
+                .map(|a| a.as_bytes().to_vec())
+                .collect::<Vec<_>>()
+        );
+    }
+    for value in [None, Some("")] {
+        let mut cmd = f.launcher();
+        match value {
+            Some(v) => {
+                cmd.env("REX_BLOCK", v);
+            }
+            None => {
+                cmd.env_remove("REX_BLOCK");
+            }
+        }
+        ok(cmd
+            .env("ITERM_SESSION_ID", "original:session")
+            .env("TERM_PROGRAM", "original-terminal")
+            .args(["claude", "--print", "original prompt"])
+            .output()
+            .unwrap());
+        assert_eq!(
+            nul_fields(&f.root.join("claude-argv")),
+            [b"--print".to_vec(), b"original prompt".to_vec()]
+        );
+        let environment = nul_fields(&f.root.join("claude-env"));
+        assert_eq!(environment[0], b"original-terminal");
+        assert_eq!(environment[1], b"original:session");
+    }
+}
+
+#[test]
+fn launcher_skips_self_links_and_preserves_non_utf8_arguments() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let f = Fixture::new();
+    symlink(env!("CARGO_BIN_EXE_rex-it2"), f.root.join("bin/claude")).unwrap();
+    let arg = OsString::from_vec(vec![b'x', 0xff, b'y']);
+    ok(f.launcher().arg("claude").arg(&arg).output().unwrap());
+    assert_eq!(
+        nul_fields(&f.root.join("claude-argv"))[2],
+        [b'x', 0xff, b'y']
+    );
+    fs::remove_file(f.root.join("bin/claude")).unwrap();
+    fs::hard_link(env!("CARGO_BIN_EXE_rex-it2"), f.root.join("bin/claude")).unwrap();
+    ok(f.launcher().args(["claude", "prompt"]).output().unwrap());
+}
+
+#[test]
+fn launcher_reports_exec_error_without_faking_success() {
+    let f = Fixture::new();
+    let mut cmd = f.launcher();
+    fs::write(f.root.join("bin/claude"), "#!/missing-interpreter\n").unwrap();
+    fs::set_permissions(f.root.join("bin/claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    let log = f.root.join("exec-error.log");
+    let out = cmd
+        .env("REX_IT2_LOG", &log)
+        .args(["claude", "supplied-secret"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
+    let log = fs::read_to_string(log).unwrap();
+    assert!(log.contains("handoff result=unknown") && log.contains("exec failed"));
+    assert!(!log.contains("exit=0") && !log.contains("supplied-secret"));
 }
 
 #[test]
