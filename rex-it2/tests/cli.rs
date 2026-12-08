@@ -501,6 +501,22 @@ fn close_removes_pending_files_even_if_rex_fails() {
 }
 
 #[test]
+fn close_of_a_pane_that_already_closed_succeeds() {
+    let f = Fixture::new();
+    let close = |id: &str| {
+        f.command()
+            .env("FIXTURE_CLOSE_NOT_FOUND", "1")
+            .args(["session", "close", "-f", "-s", id])
+            .output()
+            .unwrap()
+    };
+    // block:new is not in the fixture's block list, so it is already gone.
+    ok(close("block:new"));
+    // block:other is still listed, so a failed close stays a failure.
+    assert_eq!(close("block:other").status.code(), Some(1));
+}
+
+#[test]
 fn unread_command_times_out_and_is_removed() {
     let f = Fixture::new();
     let start = std::time::Instant::now();

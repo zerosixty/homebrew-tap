@@ -20,6 +20,10 @@ fn rex(args: &[String]) -> i32 {
     }
     match args.first().map(String::as_str) {
         Some("block") if args.get(1).map(String::as_str) == Some("ls") => println!("block:leader\nblock:other"),
+        Some("block") if args.get(1).map(String::as_str) == Some("close") && env::var_os("FIXTURE_CLOSE_NOT_FOUND").is_some() => {
+            eprintln!("Error: block target not found");
+            return 3;
+        }
         Some("split") => println!("{}", env::var("FIXTURE_SPLIT_JSON").unwrap_or_else(|_| "{\"block_ids\":[\"block:new\"]}".into())),
         Some("send") if env::var("FIXTURE_EXEC_SOURCE").as_deref() == Ok("1") => {
             fs::write(env::var_os("FIXTURE_SOURCE").unwrap(), &args[4]).unwrap();

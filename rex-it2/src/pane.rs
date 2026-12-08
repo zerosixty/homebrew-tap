@@ -253,7 +253,18 @@ pub fn run(rex: &Rex, id: &str, command: &str) -> Result<()> {
 }
 
 pub fn close(rex: &Rex, id: &str) -> Result<()> {
-    let result = rex.close(id);
+    // A teammate pane closes by itself when its Claude exits, often just before
+    // Claude asks to close it. A pane that is no longer listed counts as closed.
+    let result = rex.close(id).or_else(|error| match rex.list() {
+        Ok(list)
+            if !list
+                .split(|&b| b == b'\n')
+                .any(|line| line == id.as_bytes()) =>
+        {
+            Ok(())
+        }
+        _ => Err(error),
+    });
     let cleanup = State::open().and_then(|state| {
         let encoded = hex(id.as_bytes());
         for entry in fs::read_dir(&state.path).map_err(|_| state_error())? {
