@@ -25,7 +25,10 @@ Probes with Claude Code 2.1.339 and Rex 1.0.1 on 2026-12-08 showed:
 - Homebrew runs formula install steps in a sandbox that cannot read the home
   directory, and post-install steps in one that can write only Homebrew's own
   directories. The formula therefore cannot write shell or Claude settings, and
-  `it2 init` adds the two Claude settings in one command after installation.
+  `it2 init` adds the Claude settings in one command after installation.
+- Agent teams themselves are experimental and need
+  `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`. Turning them on affects Claude beyond
+  this package, so `it2 init` asks on the terminal before it sets the variable.
 
 An earlier version set `ITERM_SESSION_ID` with a `rex-it2 claude` launcher, a
 shell function from `rex-it2 init`, and checked the setup with
@@ -94,7 +97,9 @@ split output, Rex errors, quoting of a 4096-byte command, the typed line in zsh
 and bash, the leader's TERM_PROGRAM, refusal of an existing command file,
 cleanup after send errors, an unread command's timeout, close of a pane that
 already closed, refusal outside Rex, and `it2 init` on a missing file, on an
-existing file with other keys, on a symlinked file and on invalid JSON. The command text is absent from the log
+existing file with other keys, on a symlinked file and on invalid JSON, and that `it2 init` without a terminal
+leaves agent teams off unless `--yes` is given. The question itself was checked
+by hand in a Rex tab: Enter turned agent teams on. The command text is absent from the log
 and from the Rex arguments recorded by the fixture.
 
 ## Live e2e

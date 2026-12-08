@@ -332,27 +332,69 @@ fn split_without_a_rex_pane_id_uses_the_leader_pane() {
     assert_eq!(f.argv(), vec![leader.clone(), leader]);
 }
 
-fn init(home: &Path) -> Output {
+fn init(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_it2"))
         .env_clear()
         .env("HOME", home)
         .arg("init")
+        .args(args)
+        .stdin(Stdio::null())
         .output()
         .unwrap()
 }
 
+fn settings(home: &Path) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(home.join(".claude/settings.json")).unwrap()).unwrap()
+}
+
 #[test]
-fn init_creates_settings_and_is_idempotent() {
+fn init_yes_creates_settings_and_is_idempotent() {
     let f = Fixture::new();
     let home = f.root.join("home");
-    assert!(ok(init(&home)).contains("set teammateMode and env.ITERM_SESSION_ID"));
-    let path = home.join(".claude/settings.json");
-    let first = fs::read_to_string(&path).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert!(ok(init(&home, &["--yes"])).contains(
+        "set teammateMode, env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS and env.ITERM_SESSION_ID"
+    ));
+    let first = fs::read_to_string(home.join(".claude/settings.json")).unwrap();
+    let value = settings(&home);
     assert_eq!(value["teammateMode"], "iterm2");
     assert_eq!(value["env"]["ITERM_SESSION_ID"], "rex");
-    assert!(ok(init(&home)).contains("already has"));
-    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+    assert_eq!(value["env"]["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"], "1");
+    assert!(ok(init(&home, &[])).contains("already has"));
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+        first
+    );
+}
+
+#[test]
+fn init_without_a_terminal_does_not_turn_agent_teams_on() {
+    let f = Fixture::new();
+    let home = f.root.join("home");
+    let out = ok(init(&home, &[]));
+    assert!(out.contains("set teammateMode and env.ITERM_SESSION_ID"));
+    assert!(out.contains("Run it2 init in a terminal"));
+    assert!(
+        settings(&home)["env"]
+            .get("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")
+            .is_none()
+    );
+    // A second run changes nothing and still says why teammates will not open.
+    assert!(ok(init(&home, &[])).contains("Agent teams are off"));
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS":"0"}}"#,
+    )
+    .unwrap();
+    ok(init(&home, &[]));
+    assert_eq!(
+        settings(&home)["env"]["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"],
+        "0"
+    );
+    ok(init(&home, &["--yes"]));
+    assert_eq!(
+        settings(&home)["env"]["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"],
+        "1"
+    );
 }
 
 #[test]
@@ -367,14 +409,17 @@ fn init_keeps_other_settings_order_and_an_existing_session_id() {
     )
     .unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-    assert!(ok(init(&home)).contains("set teammateMode\n"));
+    assert!(
+        ok(init(&home, &["--yes"]))
+            .contains("set teammateMode and env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\n")
+    );
     let text = fs::read_to_string(&path).unwrap();
     let keys: Vec<_> = ["zeta", "teammateMode", "env", "alpha"]
         .iter()
         .map(|k| text.find(&format!("\"{k}\"")).unwrap())
         .collect();
     assert!(keys.windows(2).all(|w| w[0] < w[1]), "{text}");
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let value = settings(&home);
     assert_eq!(value["teammateMode"], "iterm2");
     assert_eq!(value["env"]["ITERM_SESSION_ID"], "mine");
     assert_eq!(value["env"]["B"], "2");
@@ -392,7 +437,7 @@ fn init_writes_through_a_symlink_and_refuses_invalid_json() {
     let real = f.root.join("dotfiles-settings.json");
     fs::write(&real, "{}").unwrap();
     symlink(&real, home.join(".claude/settings.json")).unwrap();
-    ok(init(&home));
+    ok(init(&home, &["--yes"]));
     assert!(
         fs::symlink_metadata(home.join(".claude/settings.json"))
             .unwrap()
@@ -406,7 +451,7 @@ fn init_writes_through_a_symlink_and_refuses_invalid_json() {
     );
     for bad in ["{bad", "[1]", r#"{"env":"x"}"#] {
         fs::write(&real, bad).unwrap();
-        assert_eq!(init(&home).status.code(), Some(1));
+        assert_eq!(init(&home, &["--yes"]).status.code(), Some(1));
         assert_eq!(fs::read_to_string(&real).unwrap(), bad);
     }
     let left: Vec<_> = fs::read_dir(&f.root)

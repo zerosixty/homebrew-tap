@@ -30,7 +30,12 @@ mkdir -p "$bin_dir"
 install -m 0755 "$tmp/it2" "$bin_dir/it2"
 echo "Installed $bin_dir/it2 ($("$bin_dir/it2" --version))"
 
-"$bin_dir/it2" init
+# Under curl | sh the script is stdin, so ask on the terminal when there is one.
+if (: </dev/tty) 2>/dev/null; then
+  "$bin_dir/it2" init </dev/tty
+else
+  "$bin_dir/it2" init
+fi
 
 # Claude Code looks for it2 through the login shell.
 found=$("${SHELL:-/bin/zsh}" -lc 'command -v it2' 2>/dev/null | tail -n 1 || true)

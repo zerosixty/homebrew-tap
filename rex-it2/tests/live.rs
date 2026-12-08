@@ -403,7 +403,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     let init_home = run.dir.join("home");
     sh_env(
         &login_it2,
-        &["init"],
+        &["init", "--yes"],
         &[("HOME", init_home.to_str().unwrap())],
     )?;
     let settings = init_home.join(".claude/settings.json");

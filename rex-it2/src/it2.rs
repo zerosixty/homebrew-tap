@@ -25,15 +25,19 @@ enum Session {
         target: String,
     },
     Version,
-    Init,
+    Init {
+        yes: bool,
+    },
 }
 
 fn parse(args: &[String]) -> Result<Session> {
     if args == ["--version"] || args == ["app", "version"] {
         return Ok(Session::Version);
     }
-    if args == ["init"] {
-        return Ok(Session::Init);
+    match args {
+        [cmd] if cmd == "init" => return Ok(Session::Init { yes: false }),
+        [cmd, flag] if cmd == "init" && flag == "--yes" => return Ok(Session::Init { yes: true }),
+        _ => (),
     }
     if args.first().map(String::as_str) != Some("session") {
         return Err(Error::usage("expected an it2 session command"));
@@ -124,7 +128,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
             println!("rex-it2 {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        Session::Init => return init::run(),
+        Session::Init { yes } => return init::run(yes),
         _ => (),
     }
     // Claude runs it2 from its own process, so REX_BLOCK is the leader's pane.
@@ -138,7 +142,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Session::Send { text, .. } => format!("session send text_bytes={}", text.len()),
         Session::Run { command, .. } => format!("session run command_bytes={}", command.len()),
         Session::Close { .. } => "session close".to_owned(),
-        Session::Version | Session::Init => unreachable!(),
+        Session::Version | Session::Init { .. } => unreachable!(),
     };
     log_event(&event);
     let rex = Rex::discover()?;
@@ -159,7 +163,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Session::Send { target, text } => rex.send(&target, &text),
         Session::Run { target, command } => pane::run(&rex, &target, &command),
         Session::Close { target } => pane::close(&rex, &target),
-        Session::Version | Session::Init => unreachable!(),
+        Session::Version | Session::Init { .. } => unreachable!(),
     }
 }
 

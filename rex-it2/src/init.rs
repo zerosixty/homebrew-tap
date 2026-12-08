@@ -1,13 +1,30 @@
-//! `it2 init` adds the two Claude Code settings that rex-it2 needs.
+//! `it2 init` adds the Claude Code settings that rex-it2 needs.
 
 use crate::{Error, Result};
 use serde_json::{Map, Value};
 use std::env;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, BufRead, ErrorKind, IsTerminal};
 use std::path::PathBuf;
 
-pub fn run() -> Result<()> {
+const TEAMS: &str = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS";
+
+/// Asks a yes or no question on the terminal. Returns None without a terminal.
+fn ask(question: &str) -> Option<bool> {
+    let stdin = io::stdin();
+    if !stdin.is_terminal() {
+        return None;
+    }
+    eprint!("{question} [Y/n] ");
+    let mut answer = String::new();
+    stdin.lock().read_line(&mut answer).ok()?;
+    Some(matches!(
+        answer.trim().to_lowercase().as_str(),
+        "" | "y" | "yes"
+    ))
+}
+
+pub fn run(yes: bool) -> Result<()> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .ok_or_else(|| Error::runtime("HOME is not set"))?;
@@ -42,6 +59,27 @@ pub fn run() -> Result<()> {
             "\"env\" in {shown} is not an object; fix it and run it2 init again"
         )));
     };
+    // Agent teams are an experimental Claude Code feature that is off by
+    // default. It changes Claude beyond this package, so ask first.
+    let mut teams_note = None;
+    if vars.get(TEAMS).and_then(Value::as_str) != Some("1") {
+        let question =
+            "Claude Code agent teams are off, and rex-it2 works only with them. Turn them on?";
+        match if yes { Some(true) } else { ask(question) } {
+            Some(true) => {
+                vars.insert(TEAMS.into(), "1".into());
+                changes.push("env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS");
+            }
+            Some(false) => {
+                teams_note = Some("Agent teams stay off. Run it2 init --yes to turn them on.")
+            }
+            None => {
+                teams_note = Some(
+                    "Agent teams are off. Run it2 init in a terminal to be asked, or it2 init --yes to turn them on.",
+                )
+            }
+        }
+    }
     // Claude Code uses its iTerm2 teammate mode only when this is set. Any value
     // works, so a value that is already there stays.
     if !vars.contains_key("ITERM_SESSION_ID") {
@@ -49,7 +87,10 @@ pub fn run() -> Result<()> {
         changes.push("env.ITERM_SESSION_ID");
     }
     if changes.is_empty() {
-        println!("{shown} already has the settings rex-it2 needs");
+        match teams_note {
+            Some(note) => println!("{note}"),
+            None => println!("{shown} already has the settings rex-it2 needs"),
+        }
         return Ok(());
     }
     let mut text = serde_json::to_string_pretty(&Value::Object(settings))
@@ -75,7 +116,16 @@ pub fn run() -> Result<()> {
         let _ = fs::remove_file(&staged);
         return Err(Error::runtime(format!("cannot write {shown}")));
     }
-    println!("Updated {shown}: set {}", changes.join(" and "));
-    println!("New Claude Code sessions will open teammates as Rex panes.");
+    let (last, rest) = changes.split_last().expect("changes is not empty");
+    let list = if rest.is_empty() {
+        (*last).to_owned()
+    } else {
+        format!("{} and {last}", rest.join(", "))
+    };
+    println!("Updated {shown}: set {list}");
+    match teams_note {
+        Some(note) => println!("{note}"),
+        None => println!("New Claude Code sessions will open teammates as Rex panes."),
+    }
     Ok(())
 }

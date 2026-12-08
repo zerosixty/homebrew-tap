@@ -5,24 +5,29 @@ records are in [design.md](design.md).
 
 ## Setup
 
-The package installs one command, `it2`. Claude Code needs two settings in
+The package installs one command, `it2`. Claude Code needs three settings in
 `~/.claude/settings.json`, and `it2 init` adds them:
 
-- `"teammateMode": "iterm2"` selects the teammate mode that drives panes through
-  `it2`.
+- `"teammateMode": "iterm2"` selects the split-pane mode that drives panes
+  through `it2`.
 - `"env": { "ITERM_SESSION_ID": "rex" }` makes Claude treat the session as an
   iTerm2 session. Without it, Claude refuses that mode. Any value works, so
   `it2 init` keeps a value that is already there.
+- `"env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1" }` turns on
+  [agent teams](https://code.claude.com/docs/en/agent-teams), which are
+  experimental and off by default. This changes Claude beyond rex-it2, so
+  `it2 init` asks first. Without a terminal it does not ask and leaves agent
+  teams off. `it2 init --yes` turns them on without asking.
 
 `it2 init` keeps all other keys and their order and the file's permissions. It
 writes through a symlinked settings file instead of replacing the link, refuses
-a file that is not a JSON object, and changes nothing when both settings are
+a file that is not a JSON object, and changes nothing when the settings are
 already there. Homebrew runs formula install and post-install steps in a sandbox
 that cannot write the home directory, so the formula cannot do this itself.
 
 `install.sh` installs the latest release without Homebrew. It picks the arm64
 or x86_64 archive, checks it against the release's `.sha256` file, installs
-`it2` to `~/.local/bin` or `$REX_IT2_BIN_DIR`, runs `it2 init`, and warns when
+`it2` to `~/.local/bin` or `$REX_IT2_BIN_DIR`, runs `it2 init` with the terminal as input so that it can ask, and warns when
 the login shell finds a different `it2`.
 
 Claude finds `it2` with `$SHELL -lc 'command -v it2'`, so Homebrew's `bin`
@@ -38,7 +43,7 @@ it.
 | `it2 session send -s ID TEXT` | Types TEXT into the pane |
 | `it2 session run -s ID COMMAND` | Runs COMMAND in the new pane's shell |
 | `it2 session close -f -s ID` | Closes the pane |
-| `it2 init` | Adds the Claude Code settings above |
+| `it2 init [--yes]` | Adds the Claude Code settings above |
 | `it2 --version`, `it2 app version` | Prints the version |
 
 Exit status 1 means a runtime error and 2 means an unsupported command.
