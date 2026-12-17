@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: rex-claude-teams
@@ -20,10 +20,20 @@ jobs:
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
-      - name: Build
+      # Building for macOS on Linux needs a linker for macOS binaries and stubs of
+      # Apple's system library. Zig has both.
+      - name: Install cargo-zigbuild
         run: |
-          cargo build --release --locked --target aarch64-apple-darwin
-          cargo build --release --locked --target x86_64-apple-darwin
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.0 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          cargo zigbuild --release --locked --target aarch64-apple-darwin
+          cargo zigbuild --release --locked --target x86_64-apple-darwin
 
       - name: Package
         run: |
@@ -31,8 +41,8 @@ jobs:
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             archive="rex-claude-teams-$target.tar.gz"
             tar -czf "dist/$archive" -C "target/$target/release" it2
-            # Run shasum inside dist so the file names in .sha256 match the downloads.
-            (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+            # Run sha256sum inside dist so the file names in .sha256 match the downloads.
+            (cd dist && sha256sum "$archive" > "$archive.sha256")
           done
 
       # Action inputs are relative to the repository root, not to working-directory.

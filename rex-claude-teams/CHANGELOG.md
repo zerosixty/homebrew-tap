@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The package is now called rex-claude-teams instead of rex-it2. To switch an installed rex-it2, run `brew install zerosixty/tap/rex-claude-teams && brew upgrade rex-claude-teams` once. A plain `brew upgrade` skips it, because Homebrew does not carry trust over to a new name
 - `REX_IT2_LOG` and `REX_IT2_BIN_DIR` are now `REX_CLAUDE_TEAMS_LOG` and `REX_CLAUDE_TEAMS_BIN_DIR`
 - `it2 session run` types its line and Enter with one Rex call instead of two, so a line can no longer stay typed but not submitted
+- The x86_64 binary needs macOS 11 or later instead of 10.12, like the arm64 binary
 
 ## [0.1.1] - 2026-12-08
 

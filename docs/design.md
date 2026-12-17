@@ -125,6 +125,16 @@ leaves agent teams off unless `--yes` is given. The question itself was checked
 by hand in a Rex tab: Enter turned agent teams on. The command text is absent from the log
 and from the Rex arguments recorded by the fixture.
 
+## CI and release builds
+
+CI and the release workflow run on Linux, because GitHub gave the 0.2.0 release
+no macOS runner within 15 minutes. The release workflow builds both macOS
+binaries with `cargo-zigbuild`. The Rust targets alone are not enough on Linux:
+`cc` rejects the macOS options, and `rust-lld` finds no system library to link.
+Zig brings a linker and stubs of that library. `MACOSX_DEPLOYMENT_TARGET` sets
+macOS 11 as the oldest supported version, because this build otherwise asks for
+macOS 15.
+
 ## Live e2e
 
 `cargo test --test live -- --ignored --nocapture` passed on 2026-12-17 with
