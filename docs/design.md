@@ -55,7 +55,7 @@ installed rex-it2, because tap trust does not follow a rename:
   old installation in place.
 - `brew upgrade rex-claude-teams` then migrated and upgraded it.
 
-The README therefore gives both commands to people who have rex-it2.
+The changelog therefore gives both commands to people who have rex-it2.
 
 ## Command delivery
 

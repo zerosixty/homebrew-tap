@@ -16,8 +16,6 @@ brew install zerosixty/tap/rex-claude-teams && rex-claude-teams init
 - It sets `env.ITERM_SESSION_ID`. Without it, Claude Code does not use that mode. Any value works.
 - It asks before turning on agent teams with `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`, because they are experimental and off by default.
 
-If you installed this package under its old name, rex-it2, switch once with `brew install zerosixty/tap/rex-claude-teams && brew upgrade rex-claude-teams`. Your settings stay valid.
-
 Without Homebrew, this installs to `~/.local/bin` and runs `rex-claude-teams init`:
 
 ```bash
