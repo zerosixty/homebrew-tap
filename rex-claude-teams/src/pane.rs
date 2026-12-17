@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 fn read_timeout() -> Duration {
     // Debug builds let process tests use a short timeout.
     #[cfg(debug_assertions)]
-    if let Some(ms) = env::var("REX_IT2_TEST_READ_TIMEOUT_MS")
+    if let Some(ms) = env::var("REX_CLAUDE_TEAMS_TEST_READ_TIMEOUT_MS")
         .ok()
         .and_then(|v| v.parse().ok())
     {
@@ -25,7 +25,7 @@ fn read_timeout() -> Duration {
 /// one command in each new pane, so the name needs no random part.
 fn command_file(id: &str) -> PathBuf {
     let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
-    env::temp_dir().join(format!("rex-it2-{hex}.sh"))
+    env::temp_dir().join(format!("rex-claude-teams-{hex}.sh"))
 }
 
 pub fn quote(s: &str) -> String {
@@ -48,7 +48,8 @@ pub fn run(rex: &Rex, id: &str, command: &str) -> Result<()> {
         .filter(|p| path.is_absolute() && !p.contains(['\n', '\r']))
         .map(quote)
         .ok_or_else(|| Error::runtime("TMPDIR must be an absolute UTF-8 path without newlines"))?;
-    let line = format!(" exec /bin/sh {quoted}");
+    // The carriage return at the end is the Enter key.
+    let line = format!(" exec /bin/sh {quoted}\r");
     if line.len() >= 1024 {
         return Err(Error::runtime(
             "TMPDIR path is too long for safe terminal delivery",
@@ -78,7 +79,6 @@ pub fn run(rex: &Rex, id: &str, command: &str) -> Result<()> {
     // The pane's shell replaces itself with /bin/sh, which deletes the file and
     // runs Claude's POSIX command. Only this short line goes through the terminal.
     rex.send(id, &line)?;
-    rex.enter(id)?;
     let start = Instant::now();
     let timeout = read_timeout();
     while fs::exists(&path).map_err(|_| Error::runtime("cannot check the private command file"))? {

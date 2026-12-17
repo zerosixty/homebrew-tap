@@ -1,9 +1,9 @@
-name: rex-it2 Release
+name: rex-claude-teams Release
 
 on:
   push:
     tags:
-      - 'rex-it2-v*'
+      - 'rex-claude-teams-v*'
 
 permissions:
   contents: write
@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-latest
     defaults:
       run:
-        working-directory: rex-it2
+        working-directory: rex-claude-teams
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p dist
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            archive="rex-it2-$target.tar.gz"
+            archive="rex-claude-teams-$target.tar.gz"
             tar -czf "dist/$archive" -C "target/$target/release" it2
             # Run shasum inside dist so the file names in .sha256 match the downloads.
             (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
@@ -40,7 +40,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            rex-it2/dist/*.tar.gz
-            rex-it2/dist/*.sha256
+            rex-claude-teams/dist/*.tar.gz
+            rex-claude-teams/dist/*.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

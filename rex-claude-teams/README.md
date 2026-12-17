@@ -1,4 +1,4 @@
-# rex-it2
+# rex-claude-teams
 
 Source of the `it2` command that opens Claude Code teammates as Rex panes.
 

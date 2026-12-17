@@ -40,7 +40,9 @@ fn parse(args: &[String]) -> Result<Session> {
         _ => (),
     }
     if args.first().map(String::as_str) != Some("session") {
-        return Err(Error::usage("expected an it2 session command"));
+        return Err(Error::usage(
+            "expected init, --version or an it2 session command",
+        ));
     }
     let cmd = args
         .get(1)
@@ -125,7 +127,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
     let command = parse(&args)?;
     match command {
         Session::Version => {
-            println!("rex-it2 {}", env!("CARGO_PKG_VERSION"));
+            println!("rex-claude-teams {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Session::Init { yes } => return init::run(yes),

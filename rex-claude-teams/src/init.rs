@@ -1,4 +1,4 @@
-//! `it2 init` adds the Claude Code settings that rex-it2 needs.
+//! `rex-claude-teams init` adds the Claude Code settings that rex-claude-teams needs.
 
 use crate::{Error, Result};
 use serde_json::{Map, Value};
@@ -41,7 +41,7 @@ pub fn run(yes: bool) -> Result<()> {
             Ok(Value::Object(map)) => map,
             _ => {
                 return Err(Error::runtime(format!(
-                    "{shown} is not a JSON object; fix it and run it2 init again"
+                    "{shown} is not a JSON object; fix it and run rex-claude-teams init again"
                 )));
             }
         },
@@ -56,26 +56,26 @@ pub fn run(yes: bool) -> Result<()> {
         .or_insert_with(|| Value::Object(Map::new()))
     else {
         return Err(Error::runtime(format!(
-            "\"env\" in {shown} is not an object; fix it and run it2 init again"
+            "\"env\" in {shown} is not an object; fix it and run rex-claude-teams init again"
         )));
     };
     // Agent teams are an experimental Claude Code feature that is off by
     // default. It changes Claude beyond this package, so ask first.
     let mut teams_note = None;
     if vars.get(TEAMS).and_then(Value::as_str) != Some("1") {
-        let question =
-            "Claude Code agent teams are off, and rex-it2 works only with them. Turn them on?";
+        let question = "Claude Code agent teams are off, and rex-claude-teams works only with them. Turn them on?";
         match if yes { Some(true) } else { ask(question) } {
             Some(true) => {
                 vars.insert(TEAMS.into(), "1".into());
                 changes.push("env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS");
             }
             Some(false) => {
-                teams_note = Some("Agent teams stay off. Run it2 init --yes to turn them on.")
+                teams_note =
+                    Some("Agent teams stay off. Run rex-claude-teams init --yes to turn them on.")
             }
             None => {
                 teams_note = Some(
-                    "Agent teams are off. Run it2 init in a terminal to be asked, or it2 init --yes to turn them on.",
+                    "Agent teams are off. Run rex-claude-teams init in a terminal to be asked, or rex-claude-teams init --yes to turn them on.",
                 )
             }
         }
@@ -89,7 +89,7 @@ pub fn run(yes: bool) -> Result<()> {
     if changes.is_empty() {
         match teams_note {
             Some(note) => println!("{note}"),
-            None => println!("{shown} already has the settings rex-it2 needs"),
+            None => println!("{shown} already has the settings rex-claude-teams needs"),
         }
         return Ok(());
     }
@@ -105,7 +105,10 @@ pub fn run(yes: bool) -> Result<()> {
             .map_err(|_| Error::runtime(format!("cannot create {}", dir.display())))?;
         path.clone()
     };
-    let staged = target.with_file_name(format!(".settings.json.rex-it2-{}", std::process::id()));
+    let staged = target.with_file_name(format!(
+        ".settings.json.rex-claude-teams-{}",
+        std::process::id()
+    ));
     let written = fs::write(&staged, text)
         .and_then(|()| match fs::metadata(&target) {
             Ok(meta) => fs::set_permissions(&staged, meta.permissions()),

@@ -1,15 +1,15 @@
-//! Live end-to-end test of rex-it2 in Rex. A plain `cargo test` skips it. Run it from
-//! any Rex pane on a machine where rex-it2's `it2` is installed:
+//! Live end-to-end test of rex-claude-teams in Rex. A plain `cargo test` skips it. Run it from
+//! any Rex pane on a machine where rex-claude-teams's `it2` is installed:
 //!
 //! ```text
 //! cargo test --test live -- --ignored --nocapture
 //! ```
 //!
 //! It opens a background tab in the current Rex session and starts plain Claude
-//! there with only the settings that `it2 init` writes and no shell setup, with
+//! there with only the settings that `rex-claude-teams init` writes and no shell setup, with
 //! a fixed task that starts two named teammates. It needs no input. The
 //! checks read files and Rex state, never Claude's screen: the team config, the
-//! Rex layout, the leader's transcript, the REX_IT2_LOG event log, and the
+//! Rex layout, the leader's transcript, the REX_CLAUDE_TEAMS_LOG event log, and the
 //! shim's private files in TMPDIR. On failure the tab stays open for inspection.
 
 use serde_json::Value;
@@ -28,7 +28,7 @@ type Check = Result<(), String>;
 
 const EPS: f64 = 1e-6;
 /// Some users start Claude with their own TERM_PROGRAM. Teammates must get it too.
-const LEADER_TERMINAL: &str = "rex-it2-e2e";
+const LEADER_TERMINAL: &str = "rex-claude-teams-e2e";
 const SECOND: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(100);
 
@@ -372,9 +372,9 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     )?;
     let rex = find_rex().ok_or("rex CLI not found; set REX_BIN_DIR or add rex to PATH")?;
     tab.rex = Some(rex.clone());
-    // To test a build before installing it, set REX_IT2_E2E_IT2 to its path.
+    // To test a build before installing it, set REX_CLAUDE_TEAMS_E2E_IT2 to its path.
     // The test tab then gets a SHELL that makes Claude find that it2.
-    let under_test = env::var("REX_IT2_E2E_IT2").ok();
+    let under_test = env::var("REX_CLAUDE_TEAMS_E2E_IT2").ok();
     let login_it2 = match &under_test {
         Some(path) => path.clone(),
         None => {
@@ -395,11 +395,11 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         version(Path::new(&login_it2))
     };
     run.check(
-        "it2 under test is rex-it2",
-        it2_version.starts_with("rex-it2 "),
+        "it2 under test is rex-claude-teams",
+        it2_version.starts_with("rex-claude-teams "),
         format!("{login_it2}: {it2_version}"),
     )?;
-    // Claude gets exactly the settings that it2 init writes, from a scratch HOME.
+    // Claude gets exactly the settings that rex-claude-teams init writes, from a scratch HOME.
     let init_home = run.dir.join("home");
     sh_env(
         &login_it2,
@@ -408,7 +408,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     )?;
     let settings = init_home.join(".claude/settings.json");
     run.log(format!(
-        "it2 init wrote: {}",
+        "rex-claude-teams init wrote: {}",
         fs::read_to_string(&settings)
             .unwrap_or_default()
             .split_whitespace()
@@ -461,7 +461,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         &[
             "window",
             "new",
-            "rex-it2-e2e",
+            "rex-claude-teams-e2e",
             "-c",
             repo.to_str().unwrap(),
             "--focus=false",
@@ -490,8 +490,8 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
         ready.then_some(())
     })?;
     let type_line = |line: &str| -> Check {
-        sh(&rex, &["send", "-b", &leader, "--", line])?;
-        sh(&rex, &["send-key", "-b", &leader, "enter"]).map(|_| ())
+        // One call types the line and Enter, as the shim does.
+        sh(&rex, &["send", "-b", &leader, "--", &format!("{line}\r")]).map(|_| ())
     };
     // The shim keeps its private files in the TMPDIR of Claude's shell.
     type_line(&format!(
@@ -508,7 +508,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     let started = now_ms();
     // Plain Claude with only those settings and no shell setup.
     type_line(&format!(
-        " unset ITERM_SESSION_ID; export TERM_PROGRAM={LEADER_TERMINAL} REX_IT2_LOG={}{shell_setting}; command claude --settings {} --permission-mode default \"$(cat {})\"",
+        " unset ITERM_SESSION_ID; export TERM_PROGRAM={LEADER_TERMINAL} REX_CLAUDE_TEAMS_LOG={}{shell_setting}; command claude --settings {} --permission-mode default \"$(cat {})\"",
         quote(&it2_log),
         quote(&settings),
         quote(&prompt)
@@ -680,7 +680,7 @@ fn scenario(run: &mut Run, tab: &mut Tab) -> Check {
     let entries = fs::read_dir(&temp_dir).map_err(|e| format!("cannot read TMPDIR: {e}"))?;
     let ours = [&pane_a, &pane_b].map(|id| {
         let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
-        format!("rex-it2-{hex}.sh")
+        format!("rex-claude-teams-{hex}.sh")
     });
     let leftovers: Vec<String> = entries
         .flatten()

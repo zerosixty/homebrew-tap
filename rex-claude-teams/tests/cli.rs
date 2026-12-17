@@ -35,7 +35,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!(
-            "rex-it2-tests-{}-{}",
+            "rex-claude-teams-tests-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -56,7 +56,6 @@ impl Fixture {
             .env("TERM_PROGRAM", "rex")
             .env("REX_BIN_DIR", self.root.join("bin"))
             .env("FIXTURE_LOG", self.root.join("argv"))
-            .env("FIXTURE_SOURCE", self.root.join("source"))
             .stdin(Stdio::null());
         cmd
     }
@@ -69,10 +68,10 @@ impl Fixture {
         self.root.join("tmp with 'quotes")
     }
 
-    /// The shim's command file for a pane: rex-it2-<hex of the ID>.sh.
+    /// The shim's command file for a pane: rex-claude-teams-<hex of the ID>.sh.
     fn command_file(&self, id: &str) -> PathBuf {
         let hex: String = id.bytes().map(|b| format!("{b:02x}")).collect();
-        self.tmp().join(format!("rex-it2-{hex}.sh"))
+        self.tmp().join(format!("rex-claude-teams-{hex}.sh"))
     }
 
     /// The recorded Rex calls, one argument list per call.
@@ -199,7 +198,7 @@ fn shell_delivery_preserves_quotes_and_hides_command() {
     let log = f.root.join("safe.log");
     ok(f.command()
         .env("FIXTURE_EXEC_SOURCE", "1")
-        .env("REX_IT2_LOG", &log)
+        .env("REX_CLAUDE_TEAMS_LOG", &log)
         .args(["session", "run", "-s", "block:new", &command])
         .output()
         .unwrap());
@@ -207,9 +206,12 @@ fn shell_delivery_preserves_quotes_and_hides_command() {
         fs::read_to_string(result).unwrap(),
         "supplied-secret and \"quotes\""
     );
-    let argv = fs::read_to_string(f.root.join("argv")).unwrap();
+    // One Rex call types the line and its Enter. It names only the command file.
+    let file = f.command_file("block:new");
+    let quoted = file.to_str().unwrap().replace('\'', "'\\''");
+    let line = format!(" exec /bin/sh '{quoted}'\r");
+    assert_eq!(f.argv(), vec![vec!["send", "-b", "block:new", "--", &line]]);
     let log = fs::read_to_string(log).unwrap();
-    assert!(!argv.contains("supplied-secret"));
     assert!(!log.contains("supplied-secret"));
     assert!(log.contains("command_bytes="));
     assert!(log.contains("teammate result=unknown"));
@@ -217,19 +219,17 @@ fn shell_delivery_preserves_quotes_and_hides_command() {
 }
 
 #[test]
-fn send_and_enter_errors_remove_private_state() {
+fn send_error_removes_private_state() {
     let f = Fixture::new();
-    for step in ["send", "send-key"] {
-        let out = f
-            .command()
-            .env("FIXTURE_FAIL", step)
-            .args(["session", "run", "-s", "block:new", "supplied-secret"])
-            .output()
-            .unwrap();
-        assert_eq!(out.status.code(), Some(1));
-        assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
-        f.assert_empty_tmpdir();
-    }
+    let out = f
+        .command()
+        .env("FIXTURE_FAIL", "send")
+        .args(["session", "run", "-s", "block:new", "supplied-secret"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("supplied-secret"));
+    f.assert_empty_tmpdir();
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn unread_command_times_out_and_is_removed() {
     let f = Fixture::new();
     let out = f
         .command()
-        .env("REX_IT2_TEST_READ_TIMEOUT_MS", "300")
+        .env("REX_CLAUDE_TEAMS_TEST_READ_TIMEOUT_MS", "300")
         .args(["session", "run", "-s", "block:new", "supplied-secret"])
         .output()
         .unwrap();
@@ -367,12 +367,29 @@ fn init_yes_creates_settings_and_is_idempotent() {
 }
 
 #[test]
+fn rex_claude_teams_symlink_runs_init() {
+    let f = Fixture::new();
+    let home = f.root.join("home");
+    let name = f.root.join("bin/rex-claude-teams");
+    symlink(env!("CARGO_BIN_EXE_it2"), &name).unwrap();
+    let out = Command::new(&name)
+        .env_clear()
+        .env("HOME", &home)
+        .args(["init", "--yes"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(ok(out).contains("set teammateMode"));
+    assert_eq!(settings(&home)["teammateMode"], "iterm2");
+}
+
+#[test]
 fn init_without_a_terminal_does_not_turn_agent_teams_on() {
     let f = Fixture::new();
     let home = f.root.join("home");
     let out = ok(init(&home, &[]));
     assert!(out.contains("set teammateMode and env.ITERM_SESSION_ID"));
-    assert!(out.contains("Run it2 init in a terminal"));
+    assert!(out.contains("Run rex-claude-teams init in a terminal"));
     assert!(
         settings(&home)["env"]
             .get("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")
@@ -459,11 +476,10 @@ fn init_writes_through_a_symlink_and_refuses_invalid_json() {
         .flatten()
         .map(|e| e.file_name())
         .collect();
-    assert!(
-        !left
-            .iter()
-            .any(|n| n.to_string_lossy().contains(".settings.json.rex-it2-"))
-    );
+    assert!(!left.iter().any(|n| {
+        n.to_string_lossy()
+            .contains(".settings.json.rex-claude-teams-")
+    }));
 }
 
 #[test]
@@ -476,7 +492,7 @@ fn version_works_anywhere() {
             .args(args)
             .output()
             .unwrap();
-        assert!(ok(out).starts_with("rex-it2 "));
+        assert!(ok(out).starts_with("rex-claude-teams "));
     }
 }
 

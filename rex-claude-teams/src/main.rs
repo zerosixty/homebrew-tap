@@ -1,5 +1,6 @@
 //! An `it2` command for Claude Code's iTerm2 teammate mode that opens
-//! teammate panes in Rex instead.
+//! teammate panes in Rex instead. People run the same binary under the name
+//! `rex-claude-teams`, a symlink that the installers create.
 
 mod init;
 mod it2;
@@ -37,10 +38,10 @@ impl Error {
     }
 }
 
-/// Appends an event to the file named by REX_IT2_LOG. Only fixed event names
+/// Appends an event to the file named by REX_CLAUDE_TEAMS_LOG. Only fixed event names
 /// and lengths belong here, never command text.
 fn log_event(event: &str) {
-    let Some(path) = env::var_os("REX_IT2_LOG") else {
+    let Some(path) = env::var_os("REX_CLAUDE_TEAMS_LOG") else {
         return;
     };
     let Ok(mut file) = OpenOptions::new()
@@ -64,7 +65,7 @@ fn main() {
     match it2::run(&args) {
         Ok(()) => log_event("exit=0"),
         Err(error) => {
-            eprintln!("it2: {}", error.message);
+            eprintln!("rex-claude-teams: {}", error.message);
             log_event(&format!("exit={}", error.code));
             std::process::exit(error.code);
         }

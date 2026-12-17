@@ -1,34 +1,39 @@
-# rex-it2 reference
+# rex-claude-teams reference
 
-Technical details for [rex-it2](../README.md). Design decisions and verification
-records are in [design.md](design.md).
+Technical details for [rex-claude-teams](../README.md). Design decisions and
+verification records are in [design.md](design.md).
 
 ## Setup
 
-The package installs one command, `it2`. Claude Code needs three settings in
-`~/.claude/settings.json`, and `it2 init` adds them:
+The package installs one binary under two names. Claude Code calls it as `it2`.
+You call it as `rex-claude-teams`, which is a symlink to `it2`. Claude Code needs
+three settings in `~/.claude/settings.json`, and `rex-claude-teams init` adds
+them:
 
 - `"teammateMode": "iterm2"` selects the split-pane mode that drives panes
   through `it2`.
 - `"env": { "ITERM_SESSION_ID": "rex" }` makes Claude treat the session as an
   iTerm2 session. Without it, Claude refuses that mode. Any value works, so
-  `it2 init` keeps a value that is already there.
+  `rex-claude-teams init` keeps a value that is already there.
 - `"env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1" }` turns on
   [agent teams](https://code.claude.com/docs/en/agent-teams), which are
-  experimental and off by default. This changes Claude beyond rex-it2, so
-  `it2 init` asks first. Without a terminal it does not ask and leaves agent
-  teams off. `it2 init --yes` turns them on without asking.
+  experimental and off by default. This changes Claude beyond rex-claude-teams,
+  so `rex-claude-teams init` asks first. Without a terminal it does not ask and
+  leaves agent teams off. `rex-claude-teams init --yes` turns them on without
+  asking.
 
-`it2 init` keeps all other keys and their order and the file's permissions. It
-writes through a symlinked settings file instead of replacing the link, refuses
-a file that is not a JSON object, and changes nothing when the settings are
-already there. Homebrew runs formula install and post-install steps in a sandbox
-that cannot write the home directory, so the formula cannot do this itself.
+`rex-claude-teams init` keeps all other keys and their order and the file's
+permissions. It writes through a symlinked settings file instead of replacing the
+link, refuses a file that is not a JSON object, and changes nothing when the
+settings are already there. Homebrew runs formula install and post-install steps
+in a sandbox that cannot write the home directory, so the formula cannot do this
+itself.
 
 `install.sh` installs the latest release without Homebrew. It picks the arm64
 or x86_64 archive, checks it against the release's `.sha256` file, installs
-`it2` to `~/.local/bin` or `$REX_IT2_BIN_DIR`, runs `it2 init` with the terminal as input so that it can ask, and warns when
-the login shell finds a different `it2`.
+both names to `~/.local/bin` or `$REX_CLAUDE_TEAMS_BIN_DIR`, runs
+`rex-claude-teams init` with the terminal as input so that it can ask, and warns
+when the login shell finds a different `it2`.
 
 Claude finds `it2` with `$SHELL -lc 'command -v it2'`, so Homebrew's `bin`
 directory must be in the login shell's PATH and no other `it2` may come before
@@ -43,10 +48,10 @@ it.
 | `it2 session send -s ID TEXT` | Types TEXT into the pane |
 | `it2 session run -s ID COMMAND` | Runs COMMAND in the new pane's shell |
 | `it2 session close -f -s ID` | Closes the pane |
-| `it2 init [--yes]` | Adds the Claude Code settings above |
-| `it2 --version`, `it2 app version` | Prints the version |
+| `rex-claude-teams init [--yes]` | Adds the Claude Code settings above |
+| `rex-claude-teams --version`, `it2 app version` | Prints the version |
 
-Exit status 1 means a runtime error and 2 means an unsupported command.
+Both names accept every command. Exit status 1 means a runtime error and 2 means an unsupported command.
 
 ## Behavior
 
@@ -67,8 +72,8 @@ Exit status 1 means a runtime error and 2 means an unsupported command.
 
 ## Logging
 
-Set `REX_IT2_LOG=<file>` to log event names, times and byte counts. The log never
-contains command text.
+Set `REX_CLAUDE_TEAMS_LOG=<file>` to log event names, times and byte counts. The
+log never contains command text.
 
 ## Limitations
 
@@ -79,8 +84,8 @@ contains command text.
 
 ## Development
 
-From `rex-it2/`, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
-and `cargo test`.
+From `rex-claude-teams/`, run `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings` and `cargo test`.
 
 The live end-to-end test needs Rex and Claude Code, so a plain `cargo test` skips
 it. Run it from any Rex pane:
@@ -90,8 +95,8 @@ cargo test --test live -- --ignored --nocapture
 ```
 
 It tests the installed `it2`. To test a build first, set
-`REX_IT2_E2E_IT2=target/release/it2`. The test opens a background tab, starts
-Claude with only the settings above and a fixed task with two teammates, and
-uses the settings that `it2 init` writes to a scratch HOME, and checks the pane layout, message delivery, `TERM_PROGRAM` and pane cleanup. It
-needs no input. On failure it keeps the tab open and prints the command that
-closes it.
+`REX_CLAUDE_TEAMS_E2E_IT2=target/release/it2`. The test opens a background tab,
+starts Claude with only the settings that `rex-claude-teams init` writes to a
+scratch HOME and a fixed task with two teammates, and checks the pane layout,
+message delivery, `TERM_PROGRAM` and pane cleanup. It needs no input.
+On failure it keeps the tab open and prints the command that closes it.

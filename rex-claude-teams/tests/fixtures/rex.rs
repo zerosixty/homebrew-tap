@@ -2,7 +2,7 @@
 //! each followed by NUL, and one more NUL ends the call.
 
 use std::env;
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
@@ -37,12 +37,12 @@ fn main() {
                 .unwrap_or_else(|_| r#"{"block_ids":["block:new"]}"#.into())
         ),
         (Some("send"), _) if exec_source => {
-            fs::write(env::var_os("FIXTURE_SOURCE").unwrap(), &args[4]).unwrap();
-        }
-        (Some("send-key"), _) if exec_source => {
-            // Run the typed line as a new pane's shell would, with the pane's own
-            // TERM_PROGRAM.
-            let line = fs::read_to_string(env::var_os("FIXTURE_SOURCE").unwrap()).unwrap();
+            // The line must end with Enter and hold no other line break. Run it as
+            // a new pane's shell would, with the pane's own TERM_PROGRAM.
+            let line = args[4]
+                .strip_suffix('\r')
+                .filter(|line| !line.contains(['\r', '\n']))
+                .expect("the typed line must end with its only carriage return");
             let shell = env::var_os("FIXTURE_SOURCE_SHELL").unwrap_or_else(|| "/bin/sh".into());
             let error = Command::new(shell)
                 .arg("-c")

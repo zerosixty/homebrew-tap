@@ -84,10 +84,6 @@ impl Rex {
         self.call(&["send", "-b", id, "--", text]).map(|_| ())
     }
 
-    pub fn enter(&self, id: &str) -> Result<()> {
-        self.call(&["send-key", "-b", id, "enter"]).map(|_| ())
-    }
-
     pub fn close(&self, id: &str) -> Result<()> {
         self.call(&["block", "close", id]).map(|_| ())
     }

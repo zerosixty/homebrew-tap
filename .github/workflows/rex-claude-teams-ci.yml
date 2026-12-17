@@ -1,21 +1,21 @@
-name: rex-it2 CI
+name: rex-claude-teams CI
 
 on:
   push:
     paths:
-      - 'rex-it2/**'
-      - '.github/workflows/rex-it2-ci.yml'
+      - 'rex-claude-teams/**'
+      - '.github/workflows/rex-claude-teams-ci.yml'
   pull_request:
     paths:
-      - 'rex-it2/**'
-      - '.github/workflows/rex-it2-ci.yml'
+      - 'rex-claude-teams/**'
+      - '.github/workflows/rex-claude-teams-ci.yml'
 
 jobs:
   test:
     runs-on: macos-latest
     defaults:
       run:
-        working-directory: rex-it2
+        working-directory: rex-claude-teams
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

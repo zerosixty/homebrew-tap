@@ -1,7 +1,8 @@
-class RexIt2 < Formula
+class RexClaudeTeams < Formula
   desc "Claude Code teammate panes in Rex"
   homepage "https://github.com/zerosixty/homebrew-tap"
   license "MIT"
+  revision 1
 
   depends_on :macos
 
@@ -17,16 +18,18 @@ class RexIt2 < Formula
 
   def install
     bin.install "it2"
+    # Claude Code calls it2. People run the same binary as rex-claude-teams.
+    bin.install_symlink "it2" => "rex-claude-teams"
   end
 
   def caveats
     <<~EOS
-      Run this once to add the Claude Code settings rex-it2 needs:
-        it2 init
+      Run this once to add the Claude Code settings rex-claude-teams needs:
+        rex-claude-teams init
     EOS
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/it2 --version")
+    assert_match version.to_s, shell_output("#{bin}/rex-claude-teams --version")
   end
 end

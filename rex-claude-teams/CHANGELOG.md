@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-17
+
+### Added
+- `rex-claude-teams` command, a second name for the `it2` binary, so setup is now `rex-claude-teams init`. `it2 init` still works
+
+### Changed
+- The package is now called rex-claude-teams instead of rex-it2. To switch an installed rex-it2, run `brew install zerosixty/tap/rex-claude-teams && brew upgrade rex-claude-teams` once. A plain `brew upgrade` skips it, because Homebrew does not carry trust over to a new name
+- `REX_IT2_LOG` and `REX_IT2_BIN_DIR` are now `REX_CLAUDE_TEAMS_LOG` and `REX_CLAUDE_TEAMS_BIN_DIR`
+- `it2 session run` types its line and Enter with one Rex call instead of two, so a line can no longer stay typed but not submitted
+
 ## [0.1.1] - 2026-12-08
 
 ### Added
