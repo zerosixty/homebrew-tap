@@ -137,12 +137,13 @@ macOS 15.
 
 ## Live e2e
 
-`cargo test --test live -- --ignored --nocapture` passed on 2026-12-17 with
-Rex 1.0.1 (API revision 31) and Claude Code 2.1.351 on macOS arm64, against a
-release build selected with `REX_CLAUDE_TEAMS_E2E_IT2`. The test opens a
-background tab and starts plain Claude with only the settings that `init` writes
-to a scratch HOME, passed with `--settings`, and no shell setup. It reads files
-and Rex state rather than the screen.
+`cargo test --test live -- --ignored --nocapture` passed on 2026-12-17 with Rex
+1.0.1 (API revision 31) and Claude Code 2.1.351 on macOS arm64, against version
+0.2.0 installed with `brew install zerosixty/tap/rex-claude-teams`, whose binary
+was built on Linux. The test opens a background tab and starts plain Claude with
+only the settings that `init` writes to a scratch HOME, passed with
+`--settings`, and no shell setup. It reads files and Rex state rather than the
+screen. 
 
 - Both teammates have `backendType` `iterm2` and a `tmuxPaneId` of the form
   `block:<id>`, and `it2 session list` shows both.
@@ -151,9 +152,8 @@ and Rex state rather than the screen.
   and [0.5, 0.5, 0.5, 0.5].
 - Both teammates got the leader's TERM_PROGRAM.
 - Both teammates' messages reached the leader before the first `session close`,
-  the last one 7.0 seconds before it.
-- Both panes were gone from the pane list 0.07 to 0.75 seconds after the first
-  close. There were two close calls, and every `it2` call exited 0.
+  the last one 6.0 seconds before it.
+- Both panes were gone from the pane list 0.05 seconds after the first close. There were two close calls, and every `it2` call exited 0.
 - No command files were left in TMPDIR.
 
 On 2026-12-08 the test also passed with Claude Code 2.1.339 against the `it2`
