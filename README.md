@@ -4,6 +4,8 @@ Split panes for Claude Code [agent teams](https://code.claude.com/docs/en/agent-
 
 With agent teams, one Claude Code session, the lead, starts teammates that work in parallel and message each other. Claude Code can give each teammate its own [split pane](https://code.claude.com/docs/en/agent-teams#choose-a-display-mode), but only in tmux or iTerm2. In other terminals the teammates run inside the lead's terminal. rex-claude-teams adds split panes to Rex: each teammate opens as a Rex pane next to the lead, and the pane closes when the teammate stops.
 
+![Three teammates open in Rex panes next to the lead, and the panes close when the teammates finish](docs/demo.gif)
+
 ## Install
 
 ```bash
